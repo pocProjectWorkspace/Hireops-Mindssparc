@@ -4829,6 +4829,7 @@ export const appRouter = router({
                   candidateId,
                   requisitionId: req.id,
                   source: input.source,
+                  sourceDetail: input.sourceDetail ?? null,
                   knockoutPassed: knockoutEval.passed,
                   knockoutFailures: knockoutEval.failures.length > 0 ? knockoutEval.failures : null,
                   knockoutEvaluatedAt,
@@ -5034,6 +5035,7 @@ export const appRouter = router({
             // same person can be a partner submission on one req and a direct
             // applicant on another.
             partnerOrgName: partnerOrgs.name,
+            sourceDetail: applications.sourceDetail,
           })
           .from(applications)
           .leftJoin(
@@ -5150,6 +5152,7 @@ export const appRouter = router({
                 ),
                 aiScoredAt: toIsoString(appRow.aiScoredAt),
                 partnerOrgName: appRow.partnerOrgName ?? null,
+                sourceDetail: appRow.sourceDetail ?? null,
                 screening: presentScreeningAnswers(
                   appRow,
                   row.candidate.parsedSkills,
@@ -25045,6 +25048,8 @@ export const appRouter = router({
           // real FK; null for every direct application, and the chip falls
           // back to the plain source label.
           partnerOrgName: partnerOrgs.name,
+          sourceDetail: applications.sourceDetail,
+          appliedAt: applications.createdAt,
           total: dsql<number>`(count(*) OVER ())::int`,
           // PC-6 — compact screening-evidence counts (+ the evidence sort key).
           ...screeningSummaryColumns,
@@ -25155,6 +25160,9 @@ export const appRouter = router({
           email: mask.maskContact ? null : r.email,
           source: r.source,
           partnerOrgName: r.partnerOrgName ?? null,
+          sourceDetail: r.sourceDetail ?? null,
+          hasResume: !!r.resumeUrl && !/^https?:\/\//i.test(r.resumeUrl),
+          appliedAt: r.appliedAt.toISOString(),
           stage: r.stage,
           stageEnteredAt: r.stageEnteredAt.toISOString(),
           ...presentAiScore(r.aiScore, scoreVisible),

@@ -18,6 +18,7 @@ import {
   selectionsToAnswers,
   type DiversitySelections,
 } from "@/components/diversity/DiversitySelfIdFields";
+import { trackedChannel } from "@/lib/source-channels";
 
 /**
  * Candidate apply form (CRS-01). Mobile-first single column. Uses
@@ -162,6 +163,12 @@ interface ApplyFormProps {
   screeningPolicy?: ApplyScreeningPolicy;
   /** PC-26 — optional diversity self-ID section; absent / disabled = not shown. */
   diversityCapture?: DiversityCaptureConfig;
+  /**
+   * DEMO-SOURCES — the `?src=` key of a tracked apply link. When it names a
+   * known channel the application is attributed to it (source category +
+   * source_detail) and the "How did you hear" question is not asked.
+   */
+  trackedSource?: string | null;
 }
 
 const API_BASE =
@@ -177,8 +184,10 @@ export function ApplyForm({
   reqSlug,
   screeningPolicy = DEFAULT_APPLY_SCREENING_POLICY,
   diversityCapture,
+  trackedSource = null,
 }: ApplyFormProps) {
   void positionTitle;
+  const tracked = trackedChannel(trackedSource);
   const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -291,10 +300,11 @@ export function ApplyForm({
           email: parsed.data.email,
           phone: normalisePhoneForSubmit(parsed.data.phone),
           linkedinUrl: parsed.data.linkedinUrl,
-          sourceText: parsed.data.sourceText,
+          sourceText: tracked ? tracked.label : parsed.data.sourceText,
           locationCountry: "IN",
         },
-        source: mapSourceText(parsed.data.sourceText ?? ""),
+        source: tracked ? tracked.source : mapSourceText(parsed.data.sourceText ?? ""),
+        sourceDetail: tracked ? tracked.key : undefined,
         consentVersion: APPLY_FORM_CONSENT_VERSION,
         screening,
         // PC-26 — sent only when the candidate actively chose an answer.
@@ -358,13 +368,15 @@ export function ApplyForm({
         onChange={(e) => setLinkedinUrl(e.target.value)}
         error={fieldErrors.linkedinUrl}
       />
-      <Input
-        label="How did you hear about us? (optional)"
-        type="text"
-        value={sourceText}
-        onChange={(e) => setSourceText(e.target.value)}
-        error={fieldErrors.sourceText}
-      />
+      {tracked ? null : (
+        <Input
+          label="How did you hear about us? (optional)"
+          type="text"
+          value={sourceText}
+          onChange={(e) => setSourceText(e.target.value)}
+          error={fieldErrors.sourceText}
+        />
+      )}
 
       {/* PC-7 — screening questions. Optional by default; a tenant can make
           notice period / expected CTC / current location required through its

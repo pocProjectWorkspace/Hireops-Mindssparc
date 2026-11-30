@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ApplicationSource,
   IngestionMode,
@@ -12,6 +12,12 @@ import { Card, TableShell, Thead, Th, Tbody, Tr, Td } from "@/components/ui";
 import { PageHeader } from "@/components/patterns";
 import { PageContainer } from "@/components/nav/PageContainer";
 import { trpc, handleTRPCError } from "@/lib/trpc-client";
+import {
+  JOB_BOARD_KEYS,
+  SOURCE_CONFIG_FIELDS,
+  trackedChannel,
+  type ConfigField,
+} from "@/lib/source-channels";
 
 /**
  * Admin Sources editor (T1.1 / G04) — the sourcing-channel registry.
@@ -25,6 +31,12 @@ import { trpc, handleTRPCError } from "@/lib/trpc-client";
  * The only channels that actually ingest today do it through the existing
  * portal/manual flows (the public career-site apply form, partner submissions,
  * recruiter-entered attribution).
+ *
+ * DEMO-SOURCES — the edit panel shows the settings each source actually needs
+ * (SOURCE_CONFIG_FIELDS) instead of one free-text detail, plus a line on how
+ * candidates arrive through it today. Job boards choose the boards they post
+ * on; each gets a tracked apply link on the requisition's Publish panel.
+ * Fields marked "rollout" are recorded but nothing acts on them yet.
  */
 
 // The canonical taxonomy (application_source enum) + platform default labels.
@@ -76,6 +88,7 @@ interface FormState {
   enabled: boolean;
   ingestionMode: IngestionMode;
   detail: string;
+  config: Record<string, string>;
   notes: string;
 }
 
@@ -85,8 +98,113 @@ const EMPTY_FORM: FormState = {
   enabled: true,
   ingestionMode: "manual",
   detail: "",
+  config: {},
   notes: "",
 };
+
+/** One configuration field, rendered by type. */
+function ConfigFieldInput({
+  field,
+  value,
+  onChange,
+}: {
+  field: ConfigField;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const label = (
+    <span className="mb-1 flex items-center gap-2 text-sm font-medium text-neutral-700">
+      {field.label}
+      {field.rollout ? (
+        <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+          Available in rollout
+        </span>
+      ) : null}
+    </span>
+  );
+  if (field.type === "boards") {
+    const chosen = new Set(
+      value
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean),
+    );
+    return (
+      <div className="sm:col-span-2">
+        {label}
+        <div className="flex flex-wrap gap-2">
+          {JOB_BOARD_KEYS.map((key) => {
+            const on = chosen.has(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  const next = new Set(chosen);
+                  if (on) next.delete(key);
+                  else next.add(key);
+                  onChange(JOB_BOARD_KEYS.filter((k) => next.has(k)).join(","));
+                }}
+                className={`rounded-full border px-3 py-1 text-sm transition-colors ${
+                  on
+                    ? "border-brand-500 bg-brand-50 font-medium text-brand-700"
+                    : "border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-50"
+                }`}
+              >
+                {trackedChannel(key)?.label ?? key}
+              </button>
+            );
+          })}
+        </div>
+        {field.hint ? <p className="mt-1 text-xs text-neutral-500">{field.hint}</p> : null}
+      </div>
+    );
+  }
+  if (field.type === "toggle") {
+    return (
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          {label}
+          {field.hint ? <p className="text-xs text-neutral-500">{field.hint}</p> : null}
+        </div>
+        <Switch
+          checked={value === "yes"}
+          onCheckedChange={(next) => onChange(next ? "yes" : "no")}
+          label={value === "yes" ? "On" : "Off"}
+        />
+      </div>
+    );
+  }
+  if (field.type === "select") {
+    return (
+      <div>
+        {label}
+        <Select
+          options={field.options ?? []}
+          value={value}
+          onValueChange={(v) => onChange(v)}
+          placeholder="Choose…"
+        />
+        {field.hint ? <p className="mt-1 text-xs text-neutral-500">{field.hint}</p> : null}
+      </div>
+    );
+  }
+  return (
+    <div>
+      {label}
+      <Input
+        type={field.type === "number" ? "number" : "text"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        maxLength={200}
+        placeholder={field.placeholder}
+        hint={field.hint}
+        aria-label={field.label}
+      />
+    </div>
+  );
+}
 
 export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput }) {
   const query = trpc.listTenantSources.useQuery(undefined, { initialData: initial });
@@ -143,6 +261,7 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
       enabled: row.enabled,
       ingestionMode: row.ingestionMode,
       detail: typeof row.config.detail === "string" ? row.config.detail : "",
+      config: { ...row.config },
       notes: row.notes ?? "",
     });
     setNotice(null);
@@ -159,17 +278,30 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
     if (!labelValid) return;
     const detail = form.detail.trim();
     const notes = form.notes.trim();
+    const config: Record<string, string> = {};
+    for (const [k, v] of Object.entries(form.config)) {
+      const t = v.trim();
+      if (t !== "" && k !== "detail") config[k] = t;
+    }
+    if (detail !== "") config.detail = detail;
     upsert.mutate({
       sourceEnum: form.sourceEnum,
       label: trimmedLabel,
       enabled: form.enabled,
       ingestionMode: form.ingestionMode,
-      config: detail === "" ? {} : { detail },
+      config,
       notes: notes === "" ? null : notes,
     });
   }
 
   const formOpen = isEditing || form.label !== "" || query.data?.rows.length === 0;
+  const spec = SOURCE_CONFIG_FIELDS[form.sourceEnum];
+
+  // The edit panel sits below the table; bring it into view when it opens.
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (editingId) panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [editingId]);
 
   return (
     <PageContainer>
@@ -186,7 +318,7 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
           className={`mt-6 rounded-lg border px-4 py-3 text-sm ${
             notice.includes("failed")
               ? "border-status-error-200 bg-status-error-50 text-status-error-700"
-              : "border-status-success-200 bg-status-success-50 text-status-success-700"
+              : "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
           }`}
         >
           {notice}
@@ -195,10 +327,11 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
 
       {/* Honesty banner — config vs ingestion. */}
       <div className="mt-6 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">
-        Configuring a channel here declares and labels it, it does not connect an automated pull.
-        Candidates arrive today via the existing portal and manual flows. Channels marked{" "}
-        <span className="font-medium">Connector (work package)</span> are configured; their
-        automated ingestion is a separate connector work package.
+        Candidates arrive today through the apply page, tracked apply links (one per job board,
+        WhatsApp and referrals), the XML job feed, the partner portal and bulk CV upload. Every
+        application is tagged with the channel it came from. Each requisition&apos;s{" "}
+        <span className="font-medium">Publish</span> panel has the links and the feed. Posting
+        directly through a job board&apos;s own API is a rollout item and is marked as such.
       </div>
 
       {/* Registry table */}
@@ -215,6 +348,7 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
             <Thead>
               <Th>Channel</Th>
               <Th>Taxonomy value</Th>
+              <Th>How it works today</Th>
               <Th>Ingestion</Th>
               <Th>Enabled</Th>
               <Th numeric>Actions</Th>
@@ -232,6 +366,20 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
                     <code className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600">
                       {row.sourceEnum}
                     </code>
+                  </Td>
+                  <Td label="How it works today">
+                    <p className="max-w-md text-xs text-neutral-600">
+                      {SOURCE_CONFIG_FIELDS[row.sourceEnum]?.howItWorks ??
+                        "Recruiter-entered attribution."}
+                    </p>
+                    {row.sourceEnum === "job_board" && row.config.boards ? (
+                      <p className="mt-1 text-xs font-medium text-neutral-800">
+                        {row.config.boards
+                          .split(",")
+                          .map((k) => trackedChannel(k.trim())?.label ?? k)
+                          .join(" · ")}
+                      </p>
+                    ) : null}
                   </Td>
                   <Td label="Ingestion">
                     {row.ingestionMode === "connector_pending" ? (
@@ -271,9 +419,28 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
       {/* Add / edit panel */}
       {formOpen ? (
         <Card className="mt-6 p-6">
-          <h2 className="mb-4 text-sm font-semibold text-neutral-900">
-            {isEditing ? "Edit channel" : "Add channel"}
+          <div ref={panelRef} className="scroll-mt-6" />
+          <h2 className="mb-1 text-sm font-semibold text-neutral-900">
+            {isEditing
+              ? `Edit channel — ${form.label || defaultLabelFor(form.sourceEnum)}`
+              : "Add channel"}
           </h2>
+          {spec ? (
+            <p className="mb-4 text-sm text-neutral-600">
+              <span
+                className={`mr-2 inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
+                  spec.liveToday
+                    ? "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
+                    : "border-amber-200 bg-amber-50 text-amber-700"
+                }`}
+              >
+                {spec.liveToday ? "Live today" : "Rollout"}
+              </span>
+              {spec.howItWorks}
+            </p>
+          ) : (
+            <div className="mb-4" />
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <span className="mb-1 block text-sm font-medium text-neutral-700">Channel</span>
@@ -328,14 +495,32 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
               </p>
             </div>
 
-            <Input
-              label="Channel detail (optional)"
-              value={form.detail}
-              onChange={(e) => setForm((f) => ({ ...f, detail: e.target.value }))}
-              maxLength={200}
-              hint="Stored as config; no connector reads it yet."
-              placeholder={detailHintFor(form.sourceEnum)}
-            />
+            {spec ? (
+              <>
+                <div className="border-t border-neutral-200 pt-4 sm:col-span-2">
+                  <p className="text-sm font-semibold text-neutral-900">Channel settings</p>
+                </div>
+                {spec.fields.map((field) => (
+                  <ConfigFieldInput
+                    key={field.key}
+                    field={field}
+                    value={form.config[field.key] ?? ""}
+                    onChange={(next) =>
+                      setForm((f) => ({ ...f, config: { ...f.config, [field.key]: next } }))
+                    }
+                  />
+                ))}
+              </>
+            ) : (
+              <Input
+                label="Channel detail (optional)"
+                value={form.detail}
+                onChange={(e) => setForm((f) => ({ ...f, detail: e.target.value }))}
+                maxLength={200}
+                hint="Stored as config."
+                placeholder={detailHintFor(form.sourceEnum)}
+              />
+            )}
 
             <div className="sm:col-span-2">
               <Input

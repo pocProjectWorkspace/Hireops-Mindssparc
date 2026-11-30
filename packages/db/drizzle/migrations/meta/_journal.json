@@ -904,6 +904,13 @@
       "when": 1789862400000,
       "tag": "0137_tenant_roles_capabilities",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1789948800000,
+      "tag": "0138_application_source_detail",
+      "breakpoints": true
     }
   ]
 }

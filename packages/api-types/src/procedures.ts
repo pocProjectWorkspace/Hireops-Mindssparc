@@ -74,6 +74,12 @@ export const submitApplicationInputSchema = z.object({
   // produce. Partner channels submit via a separate authenticated path
   // (out of scope for API-01) so they're not in this union.
   source: z.enum(["career_site", "referral", "job_board", "whatsapp"]),
+  // DEMO-SOURCES — the specific channel when the candidate arrived through a
+  // tracked apply link (`?src=naukri`): stored on applications.source_detail.
+  sourceDetail: z
+    .string()
+    .regex(/^[a-z0-9_]{1,40}$/)
+    .optional(),
   consentVersion: z.string().min(1).max(40),
   // PC-7 — optional screening answers (notice / current + expected CTC /
   // current location). Stored on the application with source 'candidate' and
@@ -187,6 +193,8 @@ export const candidateApplicationScoreSchema = z.object({
   aiScoreExplanation: z.unknown().nullable(),
   aiScoredAt: z.string().nullable(),
   partnerOrgName: z.string().nullable(),
+  // DEMO-SOURCES — the tracked-link channel within the source ("naukri"), or null.
+  sourceDetail: z.string().nullable(),
   // PC-7 — this application's screening answers (CTC null unless the caller's
   // roles may see pay) and its knockout verdict.
   screening: applicationScreeningAnswersSchema,
@@ -348,6 +356,12 @@ export const candidateByRequisitionRowSchema = z.object({
    * this is WHICH partner, so the source chip can read "Partner · Acme Talent".
    */
   partnerOrgName: z.string().nullable(),
+  /** DEMO-SOURCES — the tracked-link channel within `source` ("naukri"), or null. */
+  sourceDetail: z.string().nullable(),
+  /** DEMO-CV — true when a CV file is on record (opened via /api/candidate-resumes). */
+  hasResume: z.boolean(),
+  /** When the application arrived (ISO). */
+  appliedAt: z.string(),
   stage: applicationStageSchema,
   stageEnteredAt: z.string(),
   // PC-6 / NEW-16: omitted when the tenant hides the screening score.
