@@ -86,6 +86,9 @@ export const applications = pgTable(
     sourcePartnerId: uuid("source_partner_id"),
     submittedByPartnerUserId: uuid("submitted_by_partner_user_id"),
     partnerSubmissionMetadata: jsonb("partner_submission_metadata"),
+    // DEMO-SOURCES (0138) — the specific channel within `source` for tracked
+    // apply links / job-board feeds ("naukri", "linkedin", …). Null otherwise.
+    sourceDetail: text("source_detail"),
     triageDecisionAt: timestamp("triage_decision_at", { withTimezone: true }),
     triageDecisionReason: text("triage_decision_reason"),
     withdrawnReason: text("withdrawn_reason"),

@@ -22,6 +22,8 @@ import { ScreeningEvidenceSection } from "@/components/screening/ScreeningEviden
 import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
 import { timeAgo } from "@/lib/approval-format";
 import { TERMINAL_NEGATIVE } from "@/components/candidate/candidate-format";
+import { ViewCvButton } from "@/components/candidate/ResumeViewer";
+import { sourceDetailLabel } from "@/lib/source-channels";
 
 /**
  * Slide-in drawer at 60vw with backdrop, Esc-to-close, click-backdrop-
@@ -218,8 +220,13 @@ export function CandidateDetailDrawer() {
                           renders exactly as before. */}
                       {application?.partnerOrgName
                         ? `Partner · ${application.partnerOrgName}`
-                        : candidate.source.replace(/_/g, " ")}
+                        : application?.sourceDetail
+                          ? `${candidate.source.replace(/_/g, " ")} · ${sourceDetailLabel(application.sourceDetail)}`
+                          : candidate.source.replace(/_/g, " ")}
                     </Badge>
+                  ) : null}
+                  {candidateId ? (
+                    <ViewCvButton candidateId={candidateId} candidateName={name} />
                   ) : null}
                   {latestDecision ? (
                     <SelectionDecisionChip

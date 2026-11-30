@@ -21,9 +21,13 @@ import { ApplyForm } from "./ApplyForm";
 
 export default async function PublicApplyPage({
   params,
+  searchParams,
 }: {
   params: { tenantSlug: string; reqSlug: string };
+  // DEMO-SOURCES — `?src=<channel>` from a tracked apply link or the job feed.
+  searchParams?: { src?: string | string[] };
 }) {
+  const rawSrc = Array.isArray(searchParams?.src) ? searchParams?.src[0] : searchParams?.src;
   const caller = createPublicServerTRPCCaller();
   let resolved;
   try {
@@ -74,6 +78,7 @@ export default async function PublicApplyPage({
           reqSlug={params.reqSlug}
           screeningPolicy={resolved.screeningPolicy}
           diversityCapture={resolved.diversityCapture}
+          trackedSource={rawSrc ?? null}
         />
       </Card>
     </CandidateShell>

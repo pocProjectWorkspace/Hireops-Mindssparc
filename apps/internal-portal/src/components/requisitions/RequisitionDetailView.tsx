@@ -13,6 +13,8 @@ import { RevisionSuggestionsCard } from "@/components/requirements/RevisionSugge
 import { AiAssistedPill, useProvenanceMap } from "@/components/iris/AiAssistedPill";
 import { humanize } from "@/lib/labels";
 import { BulkCvUploadButton } from "./BulkCvUploadDrawer";
+import { PublishPanel } from "./PublishPanel";
+import { CvsReceivedPanel } from "./CvsReceivedPanel";
 
 /**
  * REQ-02 — requisition detail view. Renders the requisition summary, JD,
@@ -349,6 +351,12 @@ export function RequisitionDetailView({
           </div>
         ) : null}
       </Card>
+
+      {/* DEMO-SOURCES / DEMO-CV — where the JD is published, and what came back. */}
+      {r.status === "posted" && r.publicSlug ? (
+        <PublishPanel tenantSlug={r.tenantSlug} publicSlug={r.publicSlug} roleTitle={r.title} />
+      ) : null}
+      <CvsReceivedPanel requisitionId={requisitionId} />
 
       {/* JD */}
       <Card>

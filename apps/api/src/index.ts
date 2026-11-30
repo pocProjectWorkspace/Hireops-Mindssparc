@@ -13,6 +13,8 @@ import { bulkCvUploadRoutes } from "./routes/bulk-cv-upload";
 import { onboardingDocumentRoutes } from "./routes/onboarding-documents";
 import { candidateDocumentRoutes } from "./routes/candidate-documents";
 import { applicationDocumentRoutes } from "./routes/application-documents";
+import { candidateResumeRoutes } from "./routes/candidate-resumes";
+import { jobFeedRoutes } from "./routes/job-feeds";
 import { linksRoutes } from "./routes/links";
 import { offersRoutes } from "./routes/offers";
 import { interviewsRoutes } from "./routes/interviews";
@@ -98,6 +100,15 @@ app.route("/api/onboarding-documents", onboardingDocumentRoutes);
 // blob endpoint below.
 app.use("/api/application-documents/*", tenantContext);
 app.route("/api/application-documents", applicationDocumentRoutes);
+
+// DEMO-CV — a recruiter opens the CV a candidate sent. STRICT tenant-context:
+// a CV is PII, the read is RLS-scoped and writes a pii_access_log row.
+app.use("/api/candidate-resumes/*", tenantContext);
+app.route("/api/candidate-resumes", candidateResumeRoutes);
+
+// DEMO-SOURCES — public job feed a job board pulls (open roles only, the same
+// fields the public apply page shows). Unauthenticated by design.
+app.route("/api/job-feeds", jobFeedRoutes);
 
 // Candidate document upload + self-download (CAND-02). NOT behind the strict
 // tenantContext middleware — the candidate JWT has no `tid` claim (see
