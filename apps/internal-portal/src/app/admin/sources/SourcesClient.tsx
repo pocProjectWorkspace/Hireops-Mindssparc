@@ -318,7 +318,7 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
           className={`mt-6 rounded-lg border px-4 py-3 text-sm ${
             notice.includes("failed")
               ? "border-status-error-200 bg-status-error-50 text-status-error-700"
-              : "border-status-success-200 bg-status-success-50 text-status-success-700"
+              : "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
           }`}
         >
           {notice}
@@ -430,7 +430,7 @@ export function SourcesClient({ initial }: { initial: ListTenantSourcesOutput })
               <span
                 className={`mr-2 inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
                   spec.liveToday
-                    ? "border-status-success-200 bg-status-success-50 text-status-success-700"
+                    ? "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
                     : "border-amber-200 bg-amber-50 text-amber-700"
                 }`}
               >

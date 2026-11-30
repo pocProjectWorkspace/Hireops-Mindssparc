@@ -113,10 +113,13 @@ export function PublishPanel({
 
       <ul className="mt-3 divide-y divide-neutral-100">
         <LinkRow label="Career site" sub="Live" url={applyUrl} />
-        {boards.map((b) => (
+        {sources.isLoading ? (
+          <li className="py-2 text-xs text-neutral-500">Loading configured channels…</li>
+        ) : null}
+        {(sources.isLoading ? [] : boards).map((b) => (
           <LinkRow key={b.key} label={b.label} sub="Job board" url={`${applyUrl}?src=${b.key}`} />
         ))}
-        {extras.map((c) => (
+        {(sources.isLoading ? [] : extras).map((c) => (
           <LinkRow
             key={c.key}
             label={c.label}
