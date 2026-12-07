@@ -7,6 +7,7 @@ import { trpc } from "@/lib/trpc-client";
 import { humanizeSentence } from "@/lib/labels";
 import type { PanelInterviewRow } from "@hireops/api-types";
 import { PageContainer } from "@/components/nav/PageContainer";
+import { formatLocalWindow } from "@/lib/local-time";
 
 /**
  * PANEL-02 — the session board ("All interviews"): the panellist's honest
@@ -227,8 +228,5 @@ function feedbackLabel(state: string): string {
 }
 
 function formatWindow(start: string | null, end: string | null): string {
-  if (!start) return "Time TBC";
-  const startStr = `${start.slice(0, 10)} ${start.slice(11, 16)}`;
-  if (end && end.slice(0, 10) === start.slice(0, 10)) return `${startStr}–${end.slice(11, 16)}`;
-  return startStr;
+  return formatLocalWindow(start, end) ?? "Time TBC";
 }

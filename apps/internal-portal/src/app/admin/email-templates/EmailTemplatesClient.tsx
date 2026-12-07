@@ -158,7 +158,7 @@ export function EmailTemplatesClient({ initial }: { initial: GetEmailTemplateCat
           className={`mt-6 rounded-lg border px-4 py-3 text-sm ${
             notice.includes("failed")
               ? "border-status-error-200 bg-status-error-50 text-status-error-700"
-              : "border-status-success-200 bg-status-success-50 text-status-success-700"
+              : "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
           }`}
         >
           {notice}
@@ -187,7 +187,7 @@ export function EmailTemplatesClient({ initial }: { initial: GetEmailTemplateCat
                       <span
                         className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                           t.override.enabled
-                            ? "bg-status-success-100 text-status-success-700"
+                            ? "bg-status-positive-100 text-status-positive-700"
                             : "bg-neutral-200 text-neutral-600"
                         }`}
                       >

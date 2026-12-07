@@ -178,7 +178,7 @@ export function AssignLearningPanel({ caseId }: { caseId: string }) {
 
       <Card>
         {result ? (
-          <p className="mb-3 rounded-md bg-status-success-50 px-3 py-2 text-sm text-status-success-700">
+          <p className="mb-3 rounded-md bg-status-positive-50 px-3 py-2 text-sm text-status-positive-700">
             {result}
           </p>
         ) : null}

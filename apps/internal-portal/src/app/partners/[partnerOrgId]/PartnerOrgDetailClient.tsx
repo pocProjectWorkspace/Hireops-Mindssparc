@@ -186,7 +186,7 @@ export function PartnerOrgDetailClient({
       />
 
       {notice ? (
-        <div className="rounded-lg border border-status-success-200 bg-status-success-50 px-4 py-3 text-sm text-status-success-700">
+        <div className="rounded-lg border border-status-positive-200 bg-status-positive-50 px-4 py-3 text-sm text-status-positive-700">
           {notice}
         </div>
       ) : null}
@@ -661,7 +661,7 @@ function CommercialsSection({
       </div>
 
       {notice ? (
-        <div className="rounded-lg border border-status-success-200 bg-status-success-50 px-4 py-3 text-sm text-status-success-700">
+        <div className="rounded-lg border border-status-positive-200 bg-status-positive-50 px-4 py-3 text-sm text-status-positive-700">
           {notice}
         </div>
       ) : null}

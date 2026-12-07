@@ -96,7 +96,7 @@ function ShortlistRowView({
         </div>
       </Td>
       <Td label="Screening">
-        <ScreeningEvidenceChip summary={row.evidenceSummary} />
+        <ScreeningEvidenceChip summary={row.evidenceSummary} scored={row.aiScore != null} />
       </Td>
       <Td numeric label="Must-have" className="text-neutral-700">
         {row.mustHavePct == null ? "—" : `${row.mustHavePct}%`}

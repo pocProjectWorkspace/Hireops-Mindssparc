@@ -11,6 +11,7 @@ import type { GetPanelInterviewBriefOutput, InterviewRecommendation } from "@hir
 import { BriefContent } from "./BriefContent";
 import { InterviewNotesView } from "@/components/interviews/InterviewNotesView";
 import { useRecommendationLabel } from "@/components/TenantLabelsProvider";
+import { formatLocalDateTime } from "@/lib/local-time";
 
 /**
  * INT-03 / PANEL-02 — the candidate brief + the scorecard form for one
@@ -481,6 +482,5 @@ function recommendationButtonClass(active: boolean, disabled: boolean): string {
 }
 
 function formatWhen(iso: string | null): string {
-  if (!iso) return "TBC";
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  return formatLocalDateTime(iso) ?? "TBC";
 }

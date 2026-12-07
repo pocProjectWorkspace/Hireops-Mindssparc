@@ -201,7 +201,7 @@ export function SlotFinder({
           </div>
         )
       ) : null}
-      {offerNotice ? <p className="mt-2 text-xs text-status-success-700">{offerNotice}</p> : null}
+      {offerNotice ? <p className="mt-2 text-xs text-status-positive-700">{offerNotice}</p> : null}
     </div>
   );
 }

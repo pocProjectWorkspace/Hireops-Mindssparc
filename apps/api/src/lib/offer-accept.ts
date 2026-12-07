@@ -204,7 +204,19 @@ export async function enqueueWorkdayHire(
       p.full_name,
       p.email_primary AS email,
       p.phone_primary AS phone,
-      r.id AS requisition_external_id,
+      -- Workday's own JR number when the requisition came from the Workday
+      -- import, so Workday can match the hire to its requisition (N-17);
+      -- otherwise the HireOps id, as before.
+      COALESCE(
+        (SELECT rst.metadata->>'workdayJobRequisitionId'
+           FROM public.requisition_state_transitions rst
+          WHERE rst.tenant_id = r.tenant_id
+            AND rst.requisition_id = r.id
+            AND rst.metadata->>'source' = 'workday_import_preview'
+          ORDER BY rst.transitioned_at ASC
+          LIMIT 1),
+        r.id::text
+      ) AS requisition_external_id,
       pos.title,
       bu.name AS business_unit_name,
       o.base_salary_inr_paise,

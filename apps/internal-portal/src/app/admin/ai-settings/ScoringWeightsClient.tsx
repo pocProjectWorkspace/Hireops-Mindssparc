@@ -76,7 +76,7 @@ export function ScoringWeightsClient({ initialWeights }: { initialWeights: Scori
             className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
               notice.startsWith("Save failed")
                 ? "border-status-error-200 bg-status-error-50 text-status-error-700"
-                : "border-status-success-200 bg-status-success-50 text-status-success-700"
+                : "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
             }`}
           >
             {notice}

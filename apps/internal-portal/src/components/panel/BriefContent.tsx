@@ -11,6 +11,7 @@ import type { GetPanelInterviewBriefOutput, GetInterviewPrepOutput } from "@hire
 import { SKILLS_MATCH_AMBER_THRESHOLD } from "@hireops/api-types";
 import { humanizeSentence } from "@/lib/labels";
 import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
+import { formatLocalDateTime, formatLocalWindow } from "@/lib/local-time";
 
 /**
  * PANEL-02 — the candidate BRIEF content for one interview (the read-only
@@ -399,13 +400,9 @@ function statusTone(status: string): BadgeTone {
 }
 
 function formatWhen(iso: string | null): string {
-  if (!iso) return "TBC";
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  return formatLocalDateTime(iso) ?? "TBC";
 }
 
 function formatWindow(start: string | null, end: string | null): string {
-  if (!start) return "Time TBC";
-  const startStr = `${start.slice(0, 10)} ${start.slice(11, 16)}`;
-  if (end && end.slice(0, 10) === start.slice(0, 10)) return `${startStr}–${end.slice(11, 16)}`;
-  return startStr;
+  return formatLocalWindow(start, end) ?? "Time TBC";
 }

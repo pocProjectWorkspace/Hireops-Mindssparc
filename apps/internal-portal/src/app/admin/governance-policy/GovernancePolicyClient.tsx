@@ -209,7 +209,7 @@ export function GovernancePolicyClient({ initial }: { initial: GetGovernancePoli
           className={`mt-6 rounded-lg border px-4 py-3 text-sm ${
             notice.includes("failed")
               ? "border-status-error-200 bg-status-error-50 text-status-error-700"
-              : "border-status-success-200 bg-status-success-50 text-status-success-700"
+              : "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
           }`}
         >
           {notice}
@@ -233,7 +233,7 @@ export function GovernancePolicyClient({ initial }: { initial: GetGovernancePoli
           <span
             className={`rounded-full px-3 py-1 text-xs font-medium ${
               sumOk
-                ? "bg-status-success-50 text-status-success-700"
+                ? "bg-status-positive-50 text-status-positive-700"
                 : "bg-status-error-50 text-status-error-700"
             }`}
           >

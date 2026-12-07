@@ -68,7 +68,10 @@ export function SchedulingSettingsClient({ initial }: { initial: GetSchedulingSe
         hint={hint}
         suffix={suffix}
         value={String(d[key] as number)}
-        onChange={(e) => setD((x) => ({ ...x, [key]: Number(e.currentTarget.value) }))}
+        onChange={(e) => {
+          const v = e.currentTarget.value;
+          setD((x) => ({ ...x, [key]: Number(v) }));
+        }}
         disabled={update.isPending}
       />
     );
@@ -105,7 +108,7 @@ export function SchedulingSettingsClient({ initial }: { initial: GetSchedulingSe
           className={`mt-6 rounded-lg border px-4 py-3 text-sm ${
             notice.includes("failed")
               ? "border-status-error-200 bg-status-error-50 text-status-error-700"
-              : "border-status-success-200 bg-status-success-50 text-status-success-700"
+              : "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
           }`}
         >
           {notice}
@@ -125,14 +128,20 @@ export function SchedulingSettingsClient({ initial }: { initial: GetSchedulingSe
           }). Leave blank to inherit.`}
           placeholder="e.g. Europe/Berlin"
           value={d.timezone}
-          onChange={(e) => setD((x) => ({ ...x, timezone: e.currentTarget.value }))}
+          onChange={(e) => {
+            const v = e.currentTarget.value;
+            setD((x) => ({ ...x, timezone: v }));
+          }}
         />
         <Input
           size="sm"
           label="Duration presets (minutes)"
           hint="Comma-separated chips in the schedule form."
           value={d.durationPresetsText}
-          onChange={(e) => setD((x) => ({ ...x, durationPresetsText: e.currentTarget.value }))}
+          onChange={(e) => {
+            const v = e.currentTarget.value;
+            setD((x) => ({ ...x, durationPresetsText: v }));
+          }}
         />
         {num("defaultDurationMinutes", "Default duration", "Must be one of the presets.", "min")}
         {num("bufferMinutes", "Buffer between interviews", "Kept free either side.", "min")}
@@ -141,7 +150,10 @@ export function SchedulingSettingsClient({ initial }: { initial: GetSchedulingSe
           <input
             type="time"
             value={d.workingHoursStart}
-            onChange={(e) => setD((x) => ({ ...x, workingHoursStart: e.currentTarget.value }))}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              setD((x) => ({ ...x, workingHoursStart: v }));
+            }}
             className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm font-normal"
           />
         </label>
@@ -150,7 +162,10 @@ export function SchedulingSettingsClient({ initial }: { initial: GetSchedulingSe
           <input
             type="time"
             value={d.workingHoursEnd === "24:00" ? "23:59" : d.workingHoursEnd}
-            onChange={(e) => setD((x) => ({ ...x, workingHoursEnd: e.currentTarget.value }))}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              setD((x) => ({ ...x, workingHoursEnd: v }));
+            }}
             className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-1.5 text-sm font-normal"
           />
         </label>
@@ -204,9 +219,10 @@ export function SchedulingSettingsClient({ initial }: { initial: GetSchedulingSe
             type="checkbox"
             className="mt-1"
             checked={d.assumeWorkingHoursWhenNoAvailability}
-            onChange={(e) =>
-              setD((x) => ({ ...x, assumeWorkingHoursWhenNoAvailability: e.target.checked }))
-            }
+            onChange={(e) => {
+              const checked = e.currentTarget.checked;
+              setD((x) => ({ ...x, assumeWorkingHoursWhenNoAvailability: checked }));
+            }}
           />
           <span>
             Treat panellists who haven&apos;t set availability as free during working hours.

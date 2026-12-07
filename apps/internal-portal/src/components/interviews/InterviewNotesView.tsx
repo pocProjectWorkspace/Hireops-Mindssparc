@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui";
 import type { BadgeTone } from "@/components/ui";
 import { trpc } from "@/lib/trpc-client";
 import type { GetInterviewNotesOutput, TranscriptSegment } from "@hireops/api-types";
+import { formatLocalDateTime } from "@/lib/local-time";
 
 /**
  * N3.4b — the notetaker's output for ONE interview round, rendered for a
@@ -171,8 +172,7 @@ function fmtSpeaker(label: string): string {
 }
 
 function fmtWhen(iso: string | null): string | null {
-  if (!iso) return null;
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  return formatLocalDateTime(iso);
 }
 
 /* ─────────────────────── component ─────────────────────── */

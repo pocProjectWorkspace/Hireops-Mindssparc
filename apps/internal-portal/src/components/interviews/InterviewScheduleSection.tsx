@@ -496,7 +496,18 @@ function statusTone(status: string): BadgeTone {
   }
 }
 
+// Shown in the viewer's own time zone (IST for an India tenant), not the UTC
+// stored value: slicing the ISO string showed a 09:30 IST booking as 04:00 (D-37).
 function formatWhen(iso: string | null): string {
   if (!iso) return "Time TBC";
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Time TBC";
+  return d.toLocaleString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }

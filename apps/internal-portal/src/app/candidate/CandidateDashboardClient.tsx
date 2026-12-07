@@ -352,7 +352,7 @@ function TaskRow({ task }: { task: Task }) {
           className={[
             "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px]",
             task.done
-              ? "border-status-success-500 bg-status-success-500 text-white"
+              ? "border-status-positive-500 bg-status-positive-500 text-white"
               : "border-neutral-300 text-transparent",
           ].join(" ")}
         >
