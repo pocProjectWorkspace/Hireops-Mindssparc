@@ -1,5 +1,6 @@
 import { LocalEmailProvider } from "./local";
 import { ResendEmailProvider } from "./resend";
+import { RedirectingEmailProvider } from "./redirect";
 import type { EmailProvider } from "./types";
 
 /**
@@ -24,7 +25,13 @@ let cached: EmailProvider | null = null;
 export function getEmailProvider(tenantId: string): EmailProvider {
   void tenantId;
   if (cached) return cached;
-  cached = construct();
+  const base = construct();
+  // EMAIL_REDIRECT_TO: deliver every email to one pilot/QA mailbox (see redirect.ts).
+  const redirectTo = process.env.EMAIL_REDIRECT_TO?.trim();
+  cached =
+    redirectTo && process.env.NODE_ENV !== "test"
+      ? new RedirectingEmailProvider(base, redirectTo)
+      : base;
   return cached;
 }
 
