@@ -1,4 +1,5 @@
-import { requireAuth, sessionUserChip } from "@/lib/auth";
+import { requireAuth, sessionCan, sessionUserChip } from "@/lib/auth";
+import { RoleNotice } from "@/components/nav/RoleNotice";
 import { createServerTRPCCaller } from "@/lib/trpc-server";
 import { AppShell } from "@/components/nav/AppShell";
 import { UndoToastProvider } from "@/components/triage/UndoToastProvider";
@@ -30,6 +31,25 @@ export const dynamic = "force-dynamic"; // Auth-gated + reads searchParams.
  */
 export default async function TriagePage() {
   const session = await requireAuth();
+  // Recruiter surface (D-26): a role without candidates.triage (e.g. a hiring
+  // manager opening /triage by URL) gets the same calm notice as the
+  // Candidates page instead of every candidate on every requisition.
+  if (!sessionCan(session, "candidates.triage")) {
+    return (
+      <AppShell
+        title="Triage"
+        isAdmin={session.roles.includes("admin")}
+        roles={session.roles}
+        active="triage"
+        user={sessionUserChip(session)}
+      >
+        <RoleNotice
+          title="Triage isn't available for your role"
+          hint="Triage is for recruiters. Your requisitions and interviews are in the menu on the left."
+        />
+      </AppShell>
+    );
+  }
   const caller = createServerTRPCCaller(session);
   // With the AI score hidden for this tenant, don't rank by it either.
   const momentumSort = (await loadScreeningScoreVisible()) ? "ai_score_desc" : "recent";

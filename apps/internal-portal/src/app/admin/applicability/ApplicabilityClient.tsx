@@ -466,7 +466,7 @@ export function ApplicabilityClient({
         <div
           className={`mt-6 rounded-lg border px-4 py-3 text-sm ${
             notice.ok
-              ? "border-status-success-200 bg-status-success-50 text-status-success-700"
+              ? "border-status-positive-200 bg-status-positive-50 text-status-positive-700"
               : "border-status-error-200 bg-status-error-50 text-status-error-700"
           }`}
         >

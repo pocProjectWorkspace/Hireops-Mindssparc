@@ -157,7 +157,7 @@ function SelectedReqEditor({ req, onBack }: { req: SkillWeightingReq; onBack: ()
       ) : null}
 
       {notice ? (
-        <div className="mb-4 rounded-lg border border-status-success-200 bg-status-success-50 px-4 py-3 text-sm text-status-success-700">
+        <div className="mb-4 rounded-lg border border-status-positive-200 bg-status-positive-50 px-4 py-3 text-sm text-status-positive-700">
           {notice}
         </div>
       ) : null}

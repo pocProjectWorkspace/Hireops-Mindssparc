@@ -181,7 +181,7 @@ function LearningRow({ item }: { item: CandidateLearningItem }) {
         ) : null}
         <p className="mt-0.5 text-xs text-neutral-400">{detail}</p>
         {item.status === "completed" && item.completedAt ? (
-          <p className="mt-1 text-xs text-status-success-700">
+          <p className="mt-1 text-xs text-status-positive-700">
             You marked this complete on {formatDate(item.completedAt)}
           </p>
         ) : null}

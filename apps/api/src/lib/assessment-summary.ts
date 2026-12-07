@@ -89,6 +89,7 @@ import {
 } from "@hireops/api-types";
 import { interviewNotesReadPermitted } from "./interview-notes-read";
 import { parsedSkillNames } from "./skill-match";
+import { displayNamesForMemberships } from "./membership-names";
 
 /*
  * C2-F1 — the role sets that used to live here are capabilities now:
@@ -353,6 +354,14 @@ export async function buildCandidateAssessmentSummary(
           )
           .where(inArray(interviewPanelists.interviewId, allIds));
 
+  // RLS hides colleagues' public.users rows, so fill missing names from the
+  // service pool (memberships on rounds this viewer can already read).
+  const nameByMembership = await displayNamesForMemberships(
+    panelRows.filter((r) => r.name == null).map((r) => r.membershipId),
+  );
+  for (const r of panelRows) {
+    if (r.name == null) r.name = nameByMembership.get(r.membershipId) ?? null;
+  }
   const panelByInterview = new Map<string, PanelRow[]>();
   for (const r of panelRows) {
     const list = panelByInterview.get(r.interviewId) ?? [];

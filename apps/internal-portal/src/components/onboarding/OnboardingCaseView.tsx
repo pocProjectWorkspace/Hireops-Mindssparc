@@ -361,7 +361,7 @@ function DocumentSlotRow({ caseId, slot }: { caseId: string; slot: DocumentSlot 
                 <span className="text-neutral-400"> · uploaded {formatDate(doc.uploadedAt)}</span>
               </p>
               {doc.verificationStatus === "verified" && doc.verifiedAt ? (
-                <p className="mt-0.5 text-xs text-status-success-700">
+                <p className="mt-0.5 text-xs text-status-positive-700">
                   Verified {formatDate(doc.verifiedAt)}
                   {doc.verifierName ? ` by ${doc.verifierName}` : ""}
                 </p>
@@ -622,7 +622,7 @@ function CaseDetailsEditor({ caseId, c }: { caseId: string; c: OnboardingCaseDet
       </dl>
 
       {note ? (
-        <p className="mt-3 rounded-md bg-status-success-50 px-3 py-2 text-sm text-status-success-700">
+        <p className="mt-3 rounded-md bg-status-positive-50 px-3 py-2 text-sm text-status-positive-700">
           {note}
         </p>
       ) : null}

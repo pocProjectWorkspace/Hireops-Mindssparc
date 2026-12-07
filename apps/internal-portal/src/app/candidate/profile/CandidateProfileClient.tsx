@@ -168,7 +168,7 @@ function ProfileForm({ initial }: { initial: CandidateProfile }) {
         </div>
         <div className="flex items-center gap-3">
           {status === "saved" ? (
-            <span className="text-sm font-medium text-status-success-700">Saved</span>
+            <span className="text-sm font-medium text-status-positive-700">Saved</span>
           ) : null}
           <Button
             variant="primary"
@@ -322,7 +322,7 @@ function DiversitySelfIdCard() {
         </h2>
         <div className="flex items-center gap-3">
           {status === "saved" ? (
-            <span className="text-sm font-medium text-status-success-700">Saved</span>
+            <span className="text-sm font-medium text-status-positive-700">Saved</span>
           ) : null}
           <Button
             variant="secondary"

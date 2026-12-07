@@ -223,7 +223,7 @@ const CONNECTOR_STATUS_META: Record<
   ConnectorStatus,
   { label: string; tone: BadgeTone; dot: string }
 > = {
-  live: { label: "Live", tone: "success", dot: "bg-status-success-500" },
+  live: { label: "Live", tone: "success", dot: "bg-status-positive-500" },
   simulated: { label: "Simulated", tone: "warning", dot: "bg-status-warning-500" },
   deferred: { label: "Deferred", tone: "neutral", dot: "bg-neutral-400" },
 };

@@ -58,7 +58,7 @@ export function CannotAttendControl({
         <Button variant="tertiary" size="sm" type="button" onClick={() => setOpen(true)}>
           Can&apos;t attend…
         </Button>
-        {notice ? <span className="text-xs text-status-success-700">{notice}</span> : null}
+        {notice ? <span className="text-xs text-status-positive-700">{notice}</span> : null}
       </div>
     );
   }

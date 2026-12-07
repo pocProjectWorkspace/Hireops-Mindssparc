@@ -94,7 +94,7 @@ export function UsersAdminClient({ initialUsers }: { initialUsers: TenantUserAdm
       </div>
 
       {notice ? (
-        <div className="mb-4 rounded-lg border border-status-success-200 bg-status-success-50 px-4 py-3 text-sm text-status-success-700">
+        <div className="mb-4 rounded-lg border border-status-positive-200 bg-status-positive-50 px-4 py-3 text-sm text-status-positive-700">
           {notice}
         </div>
       ) : null}
@@ -425,7 +425,7 @@ function UserRow({
             ) : (
               <button
                 type="button"
-                className="text-sm text-status-success-700 hover:underline disabled:opacity-50"
+                className="text-sm text-status-positive-700 hover:underline disabled:opacity-50"
                 disabled={setStatus.isPending}
                 onClick={() =>
                   setStatus.mutate({ membershipId: user.membershipId, status: "active" })

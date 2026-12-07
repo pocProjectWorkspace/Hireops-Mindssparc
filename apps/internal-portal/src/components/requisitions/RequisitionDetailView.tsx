@@ -254,7 +254,7 @@ export function RequisitionDetailView({
             label="Comp band"
             value={
               r.compBandMin || r.compBandMax
-                ? `${r.compBandMin ?? "?"}–${r.compBandMax ?? "?"} ${r.compCurrency ?? ""}`.trim()
+                ? formatCompBand(r.compBandMin, r.compBandMax, r.compCurrency)
                 : "—"
             }
           />
@@ -451,4 +451,21 @@ function errorMessage(err: unknown): string {
     return String((err as { message: unknown }).message);
   }
   return "Something went wrong. Please try again.";
+}
+
+/** Same format as the requisitions list: INR as lakhs per annum ("₹6–9 LPA"). */
+function formatCompBand(
+  min: string | number | null | undefined,
+  max: string | number | null | undefined,
+  currency: string | null | undefined,
+): string {
+  const n = (v: string | number | null | undefined) =>
+    v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v);
+  if (!currency || currency.toUpperCase() === "INR") {
+    const lpa = (v: number | null) =>
+      v == null ? "?" : (v / 100_000).toFixed(1).replace(/\.0$/, "");
+    return `₹${lpa(n(min))}–${lpa(n(max))} LPA`;
+  }
+  const whole = (v: number | null) => (v == null ? "?" : Math.round(v).toLocaleString("en-US"));
+  return `${whole(n(min))}–${whole(n(max))} ${currency}`;
 }

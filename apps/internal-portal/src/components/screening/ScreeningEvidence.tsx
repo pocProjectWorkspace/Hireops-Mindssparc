@@ -76,16 +76,27 @@ function chipText(s: ScreeningEvidenceSummary): string {
   return `Must-haves ${s.met}/${s.criteriaCount} met${partial}`;
 }
 
-/** Compact evidence chip. `null` summary → "Not screened yet". */
+/**
+ * Compact evidence chip. `null` summary → no must-have evidence yet. A CV can
+ * carry an AI score without per-requirement evidence (scored before evidence
+ * screening ran), so `scored` says that instead of "Not screened yet", which
+ * contradicted the score shown beside it (D-13).
+ */
 export function ScreeningEvidenceChip({
   summary,
+  scored = false,
   className,
 }: {
   summary: ScreeningEvidenceSummary | null | undefined;
+  scored?: boolean;
   className?: string;
 }) {
   if (!summary) {
-    return <span className={cn("text-xs text-neutral-400", className)}>Not screened yet</span>;
+    return (
+      <span className={cn("text-xs text-neutral-400", className)}>
+        {scored ? "Scored · evidence pending" : "Not screened yet"}
+      </span>
+    );
   }
   return (
     <span title={chipTitle(summary)} className={cn("inline-flex items-center gap-1", className)}>
@@ -220,7 +231,8 @@ export function ScreeningEvidenceSection({
       </header>
       {!evidence ? (
         <p className="text-sm text-neutral-600">
-          This CV has not been screened against the requisition&apos;s must-haves yet.
+          Must-have evidence hasn&apos;t been produced for this CV yet. Any AI score shown was
+          calculated without the requirement-by-requirement check.
         </p>
       ) : (
         <>

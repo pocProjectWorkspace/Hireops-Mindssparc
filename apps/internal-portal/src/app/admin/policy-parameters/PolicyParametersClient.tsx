@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { z } from "zod";
 import {
   AI_INTERVIEW_POLICY_GUARDRAILS,
@@ -184,7 +184,7 @@ function Section<K extends Editable>(props: {
     onSuccess: async () => {
       await utils.getPolicyParameters.invalidate();
       setSaved(draft);
-      setNotice("Saved.");
+      setNotice(`Saved: ${props.title}.`);
     },
     onError: (err) => {
       setNotice(`Save failed: ${err.message}`);
@@ -196,6 +196,19 @@ function Section<K extends Editable>(props: {
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const busy = update.isPending;
 
+  // Each section saves only its own block. Warn before leaving the page with
+  // unsaved edits here, so a change in one section isn't lost when the admin
+  // presses Save in another and assumes everything was stored (D-57 / D-58).
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
   return (
     <Card className="mt-6 p-6">
       <h2 className="text-base font-semibold text-neutral-900">{props.title}</h2>
@@ -206,12 +219,17 @@ function Section<K extends Editable>(props: {
       {error ? <p className="mt-3 text-sm text-status-error-700">{error}</p> : null}
       {notice ? (
         <p
-          className={`mt-3 text-sm ${notice.startsWith("Save failed") ? "text-status-error-700" : "text-status-success-700"}`}
+          className={`mt-3 text-sm ${notice.startsWith("Save failed") ? "text-status-error-700" : "text-status-positive-700"}`}
         >
           {notice}
         </p>
       ) : null}
-      <div className="mt-5 flex justify-end gap-3">
+      <div className="mt-5 flex items-center justify-end gap-3">
+        {dirty && !busy ? (
+          <span className="text-sm font-medium text-amber-700">
+            Unsaved changes in this section. Save here to keep them.
+          </span>
+        ) : null}
         <Button
           type="button"
           disabled={busy || !!error || !dirty}

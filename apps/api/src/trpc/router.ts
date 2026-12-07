@@ -133,6 +133,7 @@ import {
 } from "@hireops/db";
 import { evaluateKnockouts, type KnockoutInput } from "@hireops/ai-scoring";
 import { SLA_THRESHOLDS_HOURS, resolveSlaThresholds } from "../lib/sla-thresholds";
+import { displayNamesForMemberships } from "../lib/membership-names";
 import {
   evidenceOrderSql,
   loadScreeningEvidence,
@@ -2736,10 +2737,19 @@ function formatBudgetBand(
   currency: string | null,
 ): string | null {
   if (!min && !max) return null;
-  // numeric(…) columns arrive as "6500000.00"; drop the trailing cents.
-  const clean = (v: string | null) => (v ? v.replace(/\.0+$/, "") : "?");
-  const cur = currency ? ` ${currency}` : "";
-  return `${clean(min)}–${clean(max)}${cur}`;
+  // INR bands read as lakhs per annum ("₹6–9 LPA"), the way Indian hiring
+  // teams quote them, and the same on the list and the detail page (D-04).
+  if (!currency || currency.toUpperCase() === "INR") {
+    const lpa = (v: string | null) =>
+      v == null || Number.isNaN(Number(v))
+        ? "?"
+        : (Number(v) / 100_000).toFixed(1).replace(/\.0$/, "");
+    return `₹${lpa(min)}–${lpa(max)} LPA`;
+  }
+  // Other currencies: whole numbers with separators, then the code.
+  const clean = (v: string | null) =>
+    v == null || Number.isNaN(Number(v)) ? "?" : Math.round(Number(v)).toLocaleString("en-US");
+  return `${clean(min)}–${clean(max)} ${currency}`;
 }
 
 /**
@@ -32923,11 +32933,19 @@ async function fetchInterviewPanels(
       ),
     )
     .where(inArray(interviewPanelists.interviewId, interviewIds));
+  // public.users RLS only lets a user read their OWN row (users_self_select),
+  // so through the tenant-scoped `db` every OTHER panellist's display name
+  // comes back null and the UI shows "member, member" (D-29 / D-42 / N-04).
+  // Resolve the missing names through the service pool, limited to the
+  // memberships on interviews the caller could already read above.
+  const nameByMembership = await displayNamesForMemberships(
+    rows.filter((r) => r.name == null).map((r) => r.membershipId),
+  );
   for (const r of rows) {
     const list = map.get(r.interviewId) ?? [];
     list.push({
       membershipId: r.membershipId,
-      name: r.name ?? null,
+      name: r.name ?? nameByMembership.get(r.membershipId) ?? null,
       isLead: r.isLead,
       feedbackState: deriveFeedbackState(r.feedbackId, r.feedbackSubmittedAt),
     });
@@ -33204,6 +33222,7 @@ async function fetchPriorRoundFeedback(
       roundNumber: interviews.roundNumber,
       roundName: interviews.roundName,
       panelistName: users.displayName,
+      membershipId: interviewFeedback.membershipId,
       recommendation: interviewFeedback.recommendation,
       strengths: interviewFeedback.strengths,
       concerns: interviewFeedback.concerns,
@@ -33221,11 +33240,14 @@ async function fetchPriorRoundFeedback(
       ),
     )
     .orderBy(interviews.roundNumber);
+  const nameByMembership = await displayNamesForMemberships(
+    rows.filter((r) => r.panelistName == null).map((r) => r.membershipId),
+  );
   return rows.map((r) => ({
     interviewId: r.interviewId,
     roundNumber: r.roundNumber,
     roundName: r.roundName,
-    panelistName: r.panelistName ?? null,
+    panelistName: r.panelistName ?? nameByMembership.get(r.membershipId) ?? null,
     recommendation: (r.recommendation as "strong_yes" | "yes" | "hold" | "no" | null) ?? null,
     strengths: r.strengths,
     concerns: r.concerns,
@@ -33355,6 +33377,9 @@ async function fetchInterviewDecisionSummary(
       ),
     )
     .where(eq(interviewPanelists.interviewId, interviewId));
+  const nameByMembership = await displayNamesForMemberships(
+    rows.filter((r) => r.name == null).map((r) => r.membershipId),
+  );
 
   const counts = { strong_yes: 0, yes: 0, hold: 0, no: 0 };
   let submittedCount = 0;
@@ -33372,7 +33397,7 @@ async function fetchInterviewDecisionSummary(
     }
     return {
       membershipId: r.membershipId,
-      name: r.name ?? null,
+      name: r.name ?? nameByMembership.get(r.membershipId) ?? null,
       isLead: r.isLead,
       feedbackState: state,
       recommendation: rec,
@@ -34023,6 +34048,7 @@ async function fetchHrCaseFeedbackCards(
       roundNumber: interviews.roundNumber,
       roundName: interviews.roundName,
       panelistName: users.displayName,
+      membershipId: interviewFeedback.membershipId,
       recommendation: interviewFeedback.recommendation,
       strengths: interviewFeedback.strengths,
       concerns: interviewFeedback.concerns,
@@ -34040,11 +34066,14 @@ async function fetchHrCaseFeedbackCards(
       ),
     )
     .orderBy(interviews.roundNumber);
+  const nameByMembership = await displayNamesForMemberships(
+    rows.filter((r) => r.panelistName == null).map((r) => r.membershipId),
+  );
   return rows.map((r) => ({
     interviewId: r.interviewId,
     roundNumber: r.roundNumber,
     roundName: r.roundName,
-    panelistName: r.panelistName ?? null,
+    panelistName: r.panelistName ?? nameByMembership.get(r.membershipId) ?? null,
     recommendation: (r.recommendation as InterviewRec | null) ?? null,
     strengths: r.strengths,
     concerns: r.concerns,

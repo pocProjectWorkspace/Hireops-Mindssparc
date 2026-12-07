@@ -135,7 +135,7 @@ export function CandidateOfferCard() {
       ) : null}
 
       {accepted ? (
-        <p className="text-sm text-status-success-700">
+        <p className="text-sm text-status-positive-700">
           You accepted this offer. We&rsquo;ll be in touch about onboarding, any documents to share
           appear under Documents.
         </p>

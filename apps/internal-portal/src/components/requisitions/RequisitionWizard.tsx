@@ -1355,7 +1355,7 @@ export function RequisitionWizard({
                   <span
                     aria-hidden
                     className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${
-                      c.ok ? "bg-status-success-600" : "bg-status-error-500"
+                      c.ok ? "bg-status-positive-600" : "bg-status-error-500"
                     }`}
                   >
                     {c.ok ? "✓" : "!"}
@@ -1662,7 +1662,7 @@ function GateStatus({ scan }: { scan: JdBiasScan | null }) {
     );
   }
   return (
-    <div className="mt-4 rounded-lg border border-status-success-200 bg-status-success-50 px-4 py-3 text-sm text-status-success-700">
+    <div className="mt-4 rounded-lg border border-status-positive-200 bg-status-positive-50 px-4 py-3 text-sm text-status-positive-700">
       Bias gate: clean, no coded language found.
     </div>
   );

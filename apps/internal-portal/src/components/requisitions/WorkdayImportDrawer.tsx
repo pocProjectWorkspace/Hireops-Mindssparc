@@ -130,7 +130,7 @@ function Pager({
 function CountTiles({ counts }: { counts: PreviewWorkdayRequisitionImportOutput["counts"] }) {
   const tiles: { label: string; value: number; tone: string }[] = [
     { label: "Requisitions", value: counts.total, tone: "text-neutral-900" },
-    { label: "✓ Ready", value: counts.ready, tone: "text-status-success-700" },
+    { label: "✓ Ready", value: counts.ready, tone: "text-status-positive-700" },
     { label: "⚠ Needs review", value: counts.needsReview, tone: "text-status-warning-800" },
     { label: "Already imported", value: counts.alreadyImported, tone: "text-neutral-600" },
     { label: "Can't import", value: counts.invalid, tone: "text-status-error-700" },
