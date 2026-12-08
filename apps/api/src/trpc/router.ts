@@ -25215,6 +25215,17 @@ export const appRouter = router({
       const { conditions: facetConditions } = candidateListConditions(filter, permsOf(ctx), {
         includeRequisition: false,
       });
+      // D-69 — the candidate list follows the caller's `requisitions.read`
+      // scope: a recruiter limited to their business unit sees only that unit's
+      // candidates (and pay), not the whole organisation's.
+      if (can(ctx, "requisitions.read")) {
+        const population = await requirePopulation(ctx, "requisitions.read", "");
+        const populationCond = requisitionPopulationSubquery(db, population);
+        if (populationCond) {
+          conditions.push(populationCond);
+          facetConditions.push(populationCond);
+        }
+      }
 
       // Role picker facets: matching rows per requisition under every filter
       // except the requisition one. Cheap GROUP BY over the tenant's

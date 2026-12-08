@@ -40,7 +40,7 @@ interface LegacyGate {
 
 // prettier-ignore
 const LEGACY: Record<Capability, LegacyGate> = {
-  "requisitions.read": { was: "REQUISITION_READ_ROLES", full: ["admin", "hiring_manager", "recruiter", "hr_head"] },
+  "requisitions.read": { was: "REQUISITION_READ_ROLES", full: ["admin", "recruiter", "hr_head"], own: ["hiring_manager"] },
   "requisitions.summaries": { was: "REQUISITION_READ_ROLES + hr_ops (listRequisitionSummaries)", full: ["admin", "hiring_manager", "recruiter", "hr_head", "hr_ops"] },
   "requisitions.workspace": { was: "portal requisitions/page.tsx READ_ROLES + nav", full: ["hiring_manager", "recruiter", "admin"] },
   "requisitions.write": { was: "REQUISITION_WRITE_ROLES", full: ["admin", "hiring_manager"] },

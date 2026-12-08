@@ -194,7 +194,8 @@ export const CAPABILITY_CATALOG = {
     scopes: EVERY_SCOPE,
     scopeNote:
       "own = requisitions where the member is hiring manager or primary recruiter; team = those of the member and their direct reports; business_unit = the position's business unit is the member's unit or below; legal_entity = the position's business unit belongs to the member's legal entity.",
-    defaults: all("admin", "hiring_manager", "recruiter", "hr_head"),
+    // D-27 — a hiring manager sees the requisitions they own, not the whole org.
+    defaults: { ...all("admin", "recruiter", "hr_head"), hiring_manager: "own" },
   },
   "requisitions.summaries": {
     area: "requisitions",
