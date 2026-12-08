@@ -44,6 +44,8 @@ const APPROVAL_STATUS_TONE: Record<string, BadgeTone> = {
 };
 
 function statusLabel(status: string): string {
+  // N-02 — the list calls a posted requisition "Live"; use the same word here.
+  if (status === "posted") return "Live";
   return humanize(status);
 }
 

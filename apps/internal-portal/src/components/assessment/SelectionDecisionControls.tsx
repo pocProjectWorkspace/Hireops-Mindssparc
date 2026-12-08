@@ -43,10 +43,13 @@ export function SelectionDecisionControls({
   applicationId,
   currentStage,
   reasons,
+  submittedScorecards = 1,
 }: {
   applicationId: string;
   currentStage: ApplicationStage;
   reasons: SelectionDecisionReason[];
+  /** D-31 — 0 means nobody has submitted feedback; a decision then needs a written note. */
+  submittedScorecards?: number;
 }) {
   const queryClient = useQueryClient();
   // CFG-LITE — tenant stage wording.
@@ -138,6 +141,12 @@ export function SelectionDecisionControls({
                   ))}
                 </select>
               </label>
+              {submittedScorecards === 0 && pending !== "on_hold" ? (
+                <p className="rounded-md bg-status-warning-50 px-2 py-1.5 text-xs text-status-warning-800">
+                  No panel feedback has been submitted yet. Add a note (at least 15 characters)
+                  saying why you are deciding without it.
+                </p>
+              ) : null}
               <label className="block text-xs text-neutral-600">
                 Notes (internal)
                 <textarea
@@ -152,7 +161,13 @@ export function SelectionDecisionControls({
                 <Button
                   size="sm"
                   variant={pending === "not_selected" ? "danger" : "primary"}
-                  disabled={record.isPending}
+                  disabled={
+                    record.isPending ||
+                    (submittedScorecards === 0 &&
+                      pending !== "on_hold" &&
+                      notes.trim().length < 15) ||
+                    (/other/i.test(reasonKey) && notes.trim().length === 0)
+                  }
                   onClick={() =>
                     record.mutate({
                       applicationId,

@@ -250,8 +250,6 @@ function FeasibilityCardView({
           {c.generatedAt ? (
             <p className="text-[11px] text-neutral-400">
               Assessed {new Date(c.generatedAt).toLocaleString("en-GB")}
-              {c.model ? ` · ${c.model}` : ""}
-              {c.promptVersion ? ` · ${c.promptVersion}` : ""}
             </p>
           ) : null}
         </>

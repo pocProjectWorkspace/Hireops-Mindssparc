@@ -132,9 +132,7 @@ export function RevisionSuggestionsCard({
                   Apply suggestions
                 </a>
               ) : null}
-              <span className="text-xs text-neutral-400">
-                {data.suggestions?.model ? `via ${data.suggestions.model}` : null}
-              </span>
+              <span className="text-xs text-neutral-400"></span>
             </div>
           </>
         )}

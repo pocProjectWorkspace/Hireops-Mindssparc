@@ -102,7 +102,7 @@ export function SessionBoard() {
           title="No interviews to show"
           hint={
             rows.length === 0
-              ? "When a recruiter puts you on an interview panel, it appears here."
+              ? "This board lists interviews you sit on as a panellist. When a recruiter puts you on a panel, it appears here. The full list for all candidates is on the Interviews page under Recruiting."
               : "No interviews match this filter or search."
           }
         />

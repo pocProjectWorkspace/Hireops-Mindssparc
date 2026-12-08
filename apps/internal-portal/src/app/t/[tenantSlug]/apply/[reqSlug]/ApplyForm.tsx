@@ -354,7 +354,7 @@ export function ApplyForm({
         type="tel"
         required
         autoComplete="tel"
-        hint="Best with the country code, e.g. +44 20 7946 0958."
+        hint="Best with the country code, e.g. +91 98765 43210."
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
         error={fieldErrors.phone}

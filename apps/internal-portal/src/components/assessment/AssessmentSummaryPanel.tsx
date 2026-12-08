@@ -105,6 +105,7 @@ function SummaryBody({ applicationId }: { applicationId: string }) {
           applicationId={applicationId}
           currentStage={d.application.currentStage}
           reasons={d.decisionReasons}
+          submittedScorecards={o.submittedScorecards}
         />
       ) : null}
 

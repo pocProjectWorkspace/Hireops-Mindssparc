@@ -463,8 +463,6 @@ export function WelcomeContentClient({
                       <span className="font-medium">Version {v.version}</span>
                       <Badge tone={STATUS_TONE[v.status]}>{v.status}</Badge>
                       <span className="text-xs text-neutral-500">
-                        {v.model ? `${v.model} · ` : ""}
-                        {v.promptVersion ? `prompt ${v.promptVersion} · ` : ""}
                         {v.editedAt ? "edited by a person · " : ""}
                         {new Date(v.publishedAt ?? v.createdAt).toLocaleString()}
                       </span>
@@ -513,8 +511,6 @@ function DraftEditor({
     <div className="space-y-3">
       <p className="text-xs text-neutral-500">
         Version {version.version}
-        {version.model ? ` · ${version.model}` : ""}
-        {version.promptVersion ? ` · prompt ${version.promptVersion}` : ""}
         {version.editedAt ? " · edited by a person" : ""}
       </p>
       {dropped.length > 0 ? (

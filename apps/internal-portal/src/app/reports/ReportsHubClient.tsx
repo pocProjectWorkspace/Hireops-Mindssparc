@@ -488,7 +488,7 @@ export function ReportsHubClient({
             value={execSummary.headline.activePipeline.toLocaleString()}
           />
           <StatTile
-            label="Offer acceptance"
+            label="Offer acceptance (of decided)"
             value={formatPct(execSummary.headline.offerAcceptanceRate)}
           />
           <StatTile
@@ -906,10 +906,10 @@ export function ReportsHubClient({
           <StatTile label="P90 days to hire" value={formatDays(pipeline.timeToFill.p90Days)} />
           <StatTile label="Hires" value={pipeline.timeToFill.hires.toLocaleString()} />
           <StatTile
-            label="Offer acceptance"
+            label="Offer acceptance (of decided)"
             value={
-              pipeline.offers.extended > 0
-                ? `${Math.round((pipeline.offers.accepted / pipeline.offers.extended) * 100)}%`
+              pipeline.offers.accepted + pipeline.offers.declined > 0
+                ? `${Math.round((pipeline.offers.accepted / (pipeline.offers.accepted + pipeline.offers.declined)) * 1000) / 10}%`
                 : "—"
             }
           />

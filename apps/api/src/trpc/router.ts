@@ -4673,6 +4673,7 @@ export const appRouter = router({
               emailNorm: persons.emailNormalised,
               phoneNorm: persons.phoneNormalised,
               linkedinUrl: persons.linkedinUrl,
+              fullName: persons.fullName,
             })
             .from(persons)
             .where(
@@ -4698,7 +4699,21 @@ export const appRouter = router({
             : dedupMode === "email_and_phone"
               ? undefined
               : (emailMatch ?? phoneMatch);
-          const isCollision = !!emailMatch && !!phoneMatch && emailMatch.id !== phoneMatch.id;
+          // D-14 — a phone-only match whose person has a DIFFERENT email than the
+          // one typed is not the same applicant (shared/test numbers, family
+          // phones). Treat it like a collision: create a new person rather than
+          // silently attaching this application to someone else's record.
+          const normName = (n: string | null | undefined) =>
+            (n ?? "").toLowerCase().replace(/[^a-z]/g, "");
+          const phoneOnlyConflict =
+            !emailMatch &&
+            !!phoneMatch &&
+            !!phoneMatch.emailNorm &&
+            !!emailNorm &&
+            phoneMatch.emailNorm !== emailNorm &&
+            normName(phoneMatch.fullName) !== normName(input.applicant.fullName);
+          const isCollision =
+            (!!emailMatch && !!phoneMatch && emailMatch.id !== phoneMatch.id) || phoneOnlyConflict;
 
           if (winner && !isCollision) {
             // PP8 — re-apply cooling-off after a rejection (0 = off).
@@ -4948,6 +4963,10 @@ export const appRouter = router({
           requisitionId: requisitions.id,
           status: requisitions.status,
           positionTitle: positions.title,
+          location: positions.primaryLocation,
+          locationType: positions.locationType,
+          jdVersionId: requisitions.jdVersionId,
+          tenantSettings: tenants.settings,
         })
         .from(requisitions)
         .innerJoin(tenants, eq(tenants.id, requisitions.tenantId))
@@ -4969,11 +4988,27 @@ export const appRouter = router({
           message: "Requisition not accepting applications",
         });
       }
+      // D-08 — the posted JD text, shown above the apply form.
+      let jdText: string | null = null;
+      if (row.jdVersionId) {
+        const [jd] = await poolDb
+          .select({ text: jdVersions.jdText })
+          .from(jdVersions)
+          .where(and(eq(jdVersions.id, row.jdVersionId), eq(jdVersions.tenantId, row.tenantId)))
+          .limit(1);
+        jdText = jd?.text ?? null;
+      }
+      const branding = (row.tenantSettings as { branding?: { logoUrl?: unknown } } | null)
+        ?.branding;
       return {
         tenantId: row.tenantId,
         tenantDisplayName: row.tenantDisplayName,
         requisitionId: row.requisitionId,
         positionTitle: row.positionTitle,
+        location: row.location ?? null,
+        locationType: row.locationType ?? null,
+        jdText,
+        logoUrl: typeof branding?.logoUrl === "string" ? branding.logoUrl : null,
         screeningPolicy: await resolveApplyScreeningPolicy(row.tenantId),
         diversityCapture: toDiversityCaptureConfig(
           await resolveTenantDiversitySlateDb(row.tenantId),
@@ -9878,7 +9913,53 @@ export const appRouter = router({
           reasonKey = reason.key;
           reasonLabel = reason.label;
         }
-        const notes = input.notes && input.notes.length > 0 ? input.notes : null;
+        const notes = input.notes && input.notes.trim().length > 0 ? input.notes.trim() : null;
+
+        // D-47 — the same decision twice in a row is refused (no duplicate history rows).
+        const [latest] = await db
+          .select({
+            decision: applicationSelectionDecisions.decision,
+            decidedAt: applicationSelectionDecisions.decidedAt,
+          })
+          .from(applicationSelectionDecisions)
+          .where(eq(applicationSelectionDecisions.applicationId, input.applicationId))
+          .orderBy(desc(applicationSelectionDecisions.decidedAt))
+          .limit(1);
+        if (latest && latest.decision === input.decision) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `This decision is already recorded (${latest.decidedAt.toISOString().slice(0, 10)}).`,
+          });
+        }
+
+        // "Other (see notes)" must actually carry notes.
+        if (reasonKey && /other/i.test(reasonKey) && !notes) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: 'Add a note: the reason "Other" needs one.',
+          });
+        }
+
+        // D-31 — a decision with no submitted panel feedback needs a written reason.
+        if (input.decision !== "on_hold") {
+          const [fb] = await db
+            .select({ n: dsql<number>`count(*)::int` })
+            .from(interviewFeedback)
+            .innerJoin(interviews, eq(interviews.id, interviewFeedback.interviewId))
+            .where(
+              and(
+                eq(interviews.applicationId, input.applicationId),
+                dsql`${interviewFeedback.submittedAt} IS NOT NULL`,
+              ),
+            );
+          if ((fb?.n ?? 0) === 0 && (!notes || notes.length < 15)) {
+            throw new TRPCError({
+              code: "PRECONDITION_FAILED",
+              message:
+                "No panel feedback has been submitted for this candidate. Add a note (at least 15 characters) explaining the decision.",
+            });
+          }
+        }
 
         const plan = planSelectionDecision(input.decision, facts.currentStage);
         if (!plan.ok) throw new TRPCError({ code: "PRECONDITION_FAILED", message: plan.message });
@@ -20633,11 +20714,17 @@ export const appRouter = router({
           WHERE tenant_id = ${tenantId}::uuid
             AND status IN ('pending_approval', 'approved', 'on_hold', 'posted')
         `),
-        scalar(dsql`
+        // D-62 — memberships RLS is self-only, so through the tenant tx this
+        // counted just the caller ("1"). Count via the service pool, scoped by tenant.
+        poolDb
+          .execute(
+            dsql`
           SELECT COUNT(*)::int AS n
           FROM public.tenant_user_memberships
           WHERE tenant_id = ${tenantId}::uuid AND status = 'active'
-        `),
+        `,
+          )
+          .then((res) => asRows<{ n: number }>(res)[0]?.n ?? 0),
         scalar(dsql`
           SELECT COUNT(*)::int AS n
           FROM public.automation_agents
@@ -33412,7 +33499,14 @@ async function fetchInterviewDecisionSummary(
     };
   });
 
+  const [appRow] = await db
+    .select({ stage: applications.currentStage })
+    .from(applications)
+    .innerJoin(interviews, eq(interviews.applicationId, applications.id))
+    .where(eq(interviews.id, iv.id))
+    .limit(1);
   return {
+    applicationStage: appRow?.stage ?? null,
     interviewId: iv.id,
     roundNumber: iv.roundNumber,
     roundName: iv.roundName,

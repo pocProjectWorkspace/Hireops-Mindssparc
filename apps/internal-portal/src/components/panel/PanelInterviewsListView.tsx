@@ -53,7 +53,7 @@ export function PanelInterviewsListView() {
       <PageContainer>
         <EmptyState
           title="No interviews assigned"
-          hint="When a recruiter puts you on an interview panel, it appears here with a link to the candidate brief and your scorecard."
+          hint="This page lists interviews you sit on as a panellist, with a link to each candidate brief and your scorecard. The full list for all candidates is on the Interviews page under Recruiting."
         />
       </PageContainer>
     );

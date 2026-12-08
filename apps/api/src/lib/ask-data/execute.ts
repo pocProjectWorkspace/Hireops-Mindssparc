@@ -535,7 +535,7 @@ const offerAcceptance: Executor = async (deps, f) => {
       ? `No offers extended${scopePhrase(f)} in this period.`
       : answered === 0
         ? `${plural(o.extended, "offer")} extended${scopePhrase(f)}; none answered yet.`
-        : `${rate}% of answered offers were accepted${scopePhrase(f)}: ${o.accepted} accepted and ${o.declined} declined, out of ${plural(o.extended, "offer")} extended.`;
+        : `${rate}% of decided offers were accepted${scopePhrase(f)}: ${o.accepted} accepted and ${o.declined} declined, out of ${plural(o.extended, "offer")} extended (the rest are awaiting an answer or expired).`;
   return {
     title: "Offer acceptance",
     kind: "kpi",

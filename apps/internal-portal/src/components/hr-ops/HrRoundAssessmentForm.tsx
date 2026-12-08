@@ -72,9 +72,12 @@ export function HrRoundAssessmentForm({
   const [checklist, setChecklist] = useState<ChecklistState>(() => seedChecklist(initial));
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [rating, setRating] = useState<number>(initial?.rating ?? 3);
-  const [recommendation, setRecommendation] = useState<HrRoundRecommendation>(
-    initial?.recommendation ?? "proceed",
+  // D-45 — no default recommendation: the HR owner must choose one deliberately.
+  const [recommendation, setRecommendation] = useState<HrRoundRecommendation | "">(
+    initial?.recommendation ?? "",
   );
+  const notesOk = notes.trim().length >= 20;
+  const canSave = recommendation !== "" && notesOk;
 
   const save = trpc.saveHrRoundAssessment.useMutation({
     onSuccess: (data) => {
@@ -87,10 +90,11 @@ export function HrRoundAssessmentForm({
   });
 
   const onSubmit = () => {
+    if (recommendation === "") return;
     save.mutate({
       applicationId,
       ...checklist,
-      notes: notes.trim() ? notes.trim() : null,
+      notes: notes.trim(),
       rating,
       recommendation,
     });
@@ -173,7 +177,8 @@ export function HrRoundAssessmentForm({
           </p>
           <Select
             options={RECOMMENDATION_OPTIONS}
-            value={recommendation}
+            value={recommendation || undefined}
+            placeholder="Choose a recommendation…"
             onValueChange={(v) => setRecommendation(v as HrRoundRecommendation)}
           />
         </div>
@@ -184,7 +189,14 @@ export function HrRoundAssessmentForm({
           Advancing to the offer stage requires a saved assessment with recommendation{" "}
           <span className="font-medium text-neutral-700">Proceed</span>.
         </p>
-        <Button type="button" onClick={onSubmit} disabled={save.isPending}>
+        {!canSave ? (
+          <p className="text-xs font-medium text-status-warning-800">
+            {recommendation === "" ? "Choose a recommendation" : ""}
+            {recommendation === "" && !notesOk ? " and " : ""}
+            {!notesOk ? "write the HR conversation notes (at least 20 characters)" : ""}.
+          </p>
+        ) : null}
+        <Button type="button" onClick={onSubmit} disabled={save.isPending || !canSave}>
           {save.isPending ? "Saving…" : initial ? "Update assessment" : "Save assessment"}
         </Button>
       </div>

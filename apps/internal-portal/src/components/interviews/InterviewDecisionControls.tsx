@@ -124,7 +124,8 @@ export function InterviewDecisionControls({
             {showForce ? (
               <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/60 p-2">
                 <p className="text-xs text-neutral-600">
-                  Not every panelist has submitted. Give a reason to complete early.
+                  Not every panelist has submitted. Give a reason to complete early (at least 15
+                  characters; it is kept with the round).
                 </p>
                 <input
                   type="text"
@@ -136,7 +137,7 @@ export function InterviewDecisionControls({
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={busy || reason.trim().length === 0}
+                  disabled={busy || reason.trim().length < 15}
                   onClick={() =>
                     complete.mutate({
                       interviewId: interview.id,
@@ -169,7 +170,12 @@ export function InterviewDecisionControls({
   // ─── completed: advance + decision summary ───
   if (isCompleted) {
     const template = summary.data?.scorecardTemplate ?? "general";
-    const nextStage = suggestedNextStage(template);
+    const suggested = suggestedNextStage(template);
+    // N-04 — only offer the move when the candidate is still at this interview's
+    // stage (tech_interview → HR round, hr_round → offer). Never a backwards move.
+    const belongsTo = suggested === "offer_drafted" ? "hr_round" : "tech_interview";
+    const stage = summary.data?.applicationStage ?? null;
+    const nextStage = suggested && stage === belongsTo ? suggested : null;
     return (
       <div className="mt-2 space-y-2 border-t border-neutral-100 pt-2">
         {summary.data ? (

@@ -131,6 +131,11 @@ export const resolvePublicRequisitionOutputSchema = z.object({
   tenantDisplayName: z.string(),
   requisitionId: z.string().uuid(),
   positionTitle: z.string(),
+  // D-08 — what a candidate needs to read before applying.
+  location: z.string().nullable().optional(),
+  locationType: z.string().nullable().optional(),
+  jdText: z.string().nullable().optional(),
+  logoUrl: z.string().nullable().optional(),
   // PC-7 — which screening questions the apply form must require.
   screeningPolicy: applyScreeningPolicySchema,
   // PC-26 — the optional diversity self-ID section (questions + versioned
@@ -3895,11 +3900,17 @@ export type SaveInterviewFeedbackOutput = z.infer<typeof saveInterviewFeedbackOu
  * philosophy). CONFLICT if the interview isn't `scheduled` (already
  * completed / cancelled / no_show).
  */
-export const completeInterviewInputSchema = z.object({
-  interviewId: z.string().uuid(),
-  force: z.boolean().optional(),
-  reason: z.string().max(500).optional(),
-});
+export const completeInterviewInputSchema = z
+  .object({
+    interviewId: z.string().uuid(),
+    force: z.boolean().optional(),
+    reason: z.string().max(500).optional(),
+  })
+  // D-55 — an early completion needs a meaningful reason, not a single letter.
+  .refine((v) => !v.force || (v.reason ?? "").trim().length >= 15, {
+    message: "Give a reason of at least 15 characters to complete early.",
+    path: ["reason"],
+  });
 export const completeInterviewOutputSchema = z.object({
   interviewId: z.string().uuid(),
   status: z.literal("completed"),
@@ -4005,6 +4016,8 @@ export const getInterviewDecisionSummaryOutputSchema = z.object({
   scorecardTemplate: scorecardTemplateKeySchema,
   panelists: z.array(decisionPanelistSchema),
   rollup: decisionRollupSchema,
+  // N-04 — the application's current stage, so the card only offers a forward move.
+  applicationStage: z.string().nullable().optional(),
 });
 export type GetInterviewDecisionSummaryInput = z.infer<
   typeof getInterviewDecisionSummaryInputSchema
@@ -5672,7 +5685,14 @@ export const saveHrRoundAssessmentInputSchema = z.object({
   workAuthorizationVerified: z.boolean(),
   noticePeriodConfirmed: z.boolean(),
   relocationWillingness: z.boolean(),
-  notes: z.string().max(4000).nullish(),
+  // D-45 — an HR round only counts with real notes from the conversation.
+  notes: z
+    .string()
+    .max(4000)
+    .refine(
+      (v) => v.trim().length >= 20,
+      "Write the HR conversation notes (at least 20 characters).",
+    ),
   rating: z.number().int().min(1).max(5),
   recommendation: hrRoundRecommendationSchema,
 });

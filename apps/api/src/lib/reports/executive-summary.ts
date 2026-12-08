@@ -197,7 +197,9 @@ export async function getExecutiveSummaryReport(
     hires: totals.hired,
     applications: totals.applications,
     activePipeline: totals.active,
-    offerAcceptanceRate: ratePct(offers.accepted, offers.extended),
+    // Same definition as Ask your data and HR analytics (N-30): accepted ÷
+    // decided (accepted + declined). Offers still awaiting an answer are left out.
+    offerAcceptanceRate: ratePct(offers.accepted, offers.accepted + offers.declined),
     medianTimeToFill: ttf.median_days,
     oldestOpenReqDays,
   };

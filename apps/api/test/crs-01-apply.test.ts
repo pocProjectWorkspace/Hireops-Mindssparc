@@ -283,7 +283,10 @@ describe("CRS-01 public apply form", () => {
         requisitionId: CRS_REQ,
         resumeUploadKey: STORAGE_KEY,
         applicant: {
-          fullName: "New Email Same Phone",
+          // Same person, new email: the name matches, so the phone match merges.
+          // (D-14: a different name AND a different email on a shared phone
+          // creates a new person instead.)
+          fullName: "Existing Phone",
           email: "fresh-email-crs01@hireops-dev.local",
           phone: "+919811112222",
         },

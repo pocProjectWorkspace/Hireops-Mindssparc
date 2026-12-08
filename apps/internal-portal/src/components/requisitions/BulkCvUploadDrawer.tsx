@@ -458,9 +458,15 @@ function BulkCvUploadDrawer({
                           : "w-full rounded-button px-3 py-2 text-left text-neutral-700 hover:bg-neutral-100"
                       }
                     >
-                      {new Date(b.createdAt).toLocaleString()} · {b.uploadedByName ?? "—"} ·{" "}
-                      {b.counts.total} files · {b.counts.created} added · {b.counts.duplicate}{" "}
-                      duplicate · {b.counts.failed} failed
+                      {new Date(b.createdAt).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}{" "}
+                      · {b.uploadedByName ?? "—"} · {b.counts.total} files · {b.counts.created}{" "}
+                      added · {b.counts.duplicate} duplicate · {b.counts.failed} failed
                       {b.done ? "" : " · in progress"}
                     </button>
                   </li>
