@@ -62,6 +62,7 @@ export function InterviewScheduleSection({ applicationId }: Props) {
   const members = trpc.listTenantMemberships.useQuery(undefined);
   const [showForm, setShowForm] = useState(false);
   const [rescheduleRound, setRescheduleRound] = useState<number | null>(null);
+  const [rescheduleFrom, setRescheduleFrom] = useState<CurrentBooking | null>(null);
 
   const offers = trpc.listSlotOffersByApplication.useQuery({ applicationId });
 
@@ -156,6 +157,7 @@ export function InterviewScheduleSection({ applicationId }: Props) {
           planRounds={planRounds}
           disabledRounds={new Set()}
           forcedRound={rescheduleRound}
+          current={rescheduleFrom ?? undefined}
           members={members.data?.items ?? []}
           mode="reschedule"
           onDone={() => {
@@ -209,6 +211,16 @@ export function InterviewScheduleSection({ applicationId }: Props) {
                   size="sm"
                   onClick={() => {
                     setShowForm(false);
+                    // D-51 — open the form on the CURRENT booking (panel,
+                    // lead, duration, mode, time), not on blank plan defaults.
+                    setRescheduleFrom({
+                      panel: iv.panel.map((p) => p.membershipId),
+                      lead: iv.panel.find((p) => p.isLead)?.membershipId ?? "",
+                      durationMinutes: iv.durationMinutes,
+                      mode: iv.mode,
+                      start: iv.scheduledStart,
+                      meetingUrl: iv.meetingUrl ?? "",
+                    });
                     setRescheduleRound(iv.roundNumber);
                   }}
                 >
@@ -246,6 +258,24 @@ export function InterviewScheduleSection({ applicationId }: Props) {
   );
 }
 
+interface CurrentBooking {
+  panel: string[];
+  lead: string;
+  durationMinutes: number;
+  mode: string;
+  start: string | null;
+  meetingUrl: string;
+}
+
+/** ISO → the value a datetime-local input expects, in the browser's zone. */
+function toLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 interface PlanRound {
   roundNumber: number;
   roundName: string;
@@ -264,11 +294,13 @@ function ScheduleForm({
   planRounds,
   disabledRounds,
   forcedRound,
+  current,
   members,
   mode,
   onDone,
   onCancel,
 }: {
+  current?: CurrentBooking;
   applicationId: string;
   planRounds: PlanRound[];
   disabledRounds: Set<number>;
@@ -289,16 +321,18 @@ function ScheduleForm({
     1;
   const [roundNumber, setRoundNumber] = useState<number>(firstSelectable);
   const selectedRound = planRounds.find((r) => r.roundNumber === roundNumber);
-  const [start, setStart] = useState("");
-  const [meetingUrl, setMeetingUrl] = useState("");
-  const [panel, setPanel] = useState<string[]>(selectedRound?.defaultPanelMembershipIds ?? []);
-  const [lead, setLead] = useState<string>("");
+  const [start, setStart] = useState(() => toLocalInput(current?.start ?? null));
+  const [meetingUrl, setMeetingUrl] = useState(current?.meetingUrl ?? "");
+  const [panel, setPanel] = useState<string[]>(
+    current?.panel ?? selectedRound?.defaultPanelMembershipIds ?? [],
+  );
+  const [lead, setLead] = useState<string>(current?.lead ?? "");
   const [interviewMode, setInterviewMode] = useState<InterviewMode>(
-    initialMode(selectedRound?.mode),
+    initialMode(current?.mode ?? selectedRound?.mode),
   );
   // PC-8 — duration chips: the tenant's presets plus the plan round's own length.
   const [durationMinutes, setDurationMinutes] = useState<number>(
-    selectedRound?.durationMinutes ?? 45,
+    current?.durationMinutes ?? selectedRound?.durationMinutes ?? 45,
   );
   const durationChips = useMemo(() => {
     const set = new Set<number>(settings.data?.durationPresets ?? [30, 45, 60]);

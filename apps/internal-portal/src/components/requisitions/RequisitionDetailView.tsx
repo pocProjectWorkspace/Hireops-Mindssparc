@@ -14,6 +14,7 @@ import { AiAssistedPill, useProvenanceMap } from "@/components/iris/AiAssistedPi
 import { humanize } from "@/lib/labels";
 import { BulkCvUploadButton } from "./BulkCvUploadDrawer";
 import { PublishPanel } from "./PublishPanel";
+import { ScreeningRulesEditor } from "./ScreeningRulesEditor";
 import { CvsReceivedPanel } from "./CvsReceivedPanel";
 
 /**
@@ -79,6 +80,7 @@ export function RequisitionDetailView({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [editingRules, setEditingRules] = useState(false);
   const detail = trpc.getRequisitionDetail.useQuery({ requisitionId }, { initialData: initial });
   const submit = trpc.submitRequisitionForApproval.useMutation();
   const decide = trpc.decideRequisitionApproval.useMutation();
@@ -413,20 +415,52 @@ export function RequisitionDetailView({
         )}
       </Card>
 
-      {/* Knockouts */}
+      {/* Knockouts + diverse slate — D-22 / D-39: editable on a live requisition. */}
       <Card>
-        <h3 className="mb-2 text-sm font-semibold text-neutral-900">Knockouts</h3>
-        {r.knockouts.length === 0 ? (
-          <p className="text-sm text-neutral-500">No knockouts defined.</p>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-neutral-900">Screening rules</h3>
+          {canPost && !editingRules && !["cancelled", "closed", "filled"].includes(r.status) ? (
+            <Button variant="secondary" size="sm" onClick={() => setEditingRules(true)}>
+              Edit knockouts &amp; diverse slate
+            </Button>
+          ) : null}
+        </div>
+        {editingRules ? (
+          <ScreeningRulesEditor
+            requisitionId={requisitionId}
+            knockouts={r.knockouts}
+            diverseSlateRequired={r.diverseSlateRequired ?? false}
+            diverseSlateMin={r.diverseSlateMin ?? null}
+            compBandMax={r.compBandMax}
+            onSaved={() => {
+              setEditingRules(false);
+              setNotice("Screening rules saved.");
+              void detail.refetch();
+              router.refresh();
+            }}
+            onCancel={() => setEditingRules(false)}
+          />
         ) : (
-          <ul className="space-y-2 text-sm">
-            {r.knockouts.map((k) => (
-              <li key={k.id} className="flex items-start gap-2">
-                <Badge tone="neutral">{k.type}</Badge>
-                <span className="text-neutral-800">{k.questionText}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <p className="mb-2 text-xs text-neutral-600">
+              Diverse slate:{" "}
+              {r.diverseSlateRequired
+                ? `required${r.diverseSlateMin ? ` (minimum ${r.diverseSlateMin})` : " (tenant default minimum)"}`
+                : "not required"}
+            </p>
+            {r.knockouts.length === 0 ? (
+              <p className="text-sm text-neutral-500">No knockouts defined.</p>
+            ) : (
+              <ul className="space-y-2 text-sm">
+                {r.knockouts.map((k) => (
+                  <li key={k.id} className="flex items-start gap-2">
+                    <Badge tone="neutral">{k.type}</Badge>
+                    <span className="text-neutral-800">{k.questionText}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </Card>
 
