@@ -194,7 +194,8 @@ export const CAPABILITY_CATALOG = {
     scopes: EVERY_SCOPE,
     scopeNote:
       "own = requisitions where the member is hiring manager or primary recruiter; team = those of the member and their direct reports; business_unit = the position's business unit is the member's unit or below; legal_entity = the position's business unit belongs to the member's legal entity.",
-    defaults: all("admin", "hiring_manager", "recruiter", "hr_head"),
+    // D-27 — a hiring manager sees the requisitions they own, not the whole org.
+    defaults: { ...all("admin", "recruiter", "hr_head"), hiring_manager: "own" },
   },
   "requisitions.summaries": {
     area: "requisitions",
@@ -381,7 +382,9 @@ export const CAPABILITY_CATALOG = {
     description: "My interviews, interview brief and prep, scorecard submission.",
     scopes: OWN_OR_ALL,
     scopeNote: "own = only interviews where the member sits on the panel.",
-    defaults: { admin: "all", panel_member: "own" },
+    // D-44 — hiring managers lead their own rounds; without this they could
+    // never open or submit their scorecard.
+    defaults: { admin: "all", panel_member: "own", hiring_manager: "own" },
   },
   "interviews.panel_pools_write": {
     area: "interviews",
