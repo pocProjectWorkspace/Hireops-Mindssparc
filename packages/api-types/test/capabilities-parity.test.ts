@@ -64,7 +64,7 @@ const LEGACY: Record<Capability, LegacyGate> = {
   "interviews.manage": { was: "INTERVIEW_MANAGE_ROLES (router + scheduling) / AVAILABILITY_VIEW_OTHERS_ROLES", full: ["admin", "hiring_manager", "recruiter"] },
   "interviews.recording_consent": { was: "RECORDING_CONSENT_MANAGE_ROLES", full: ["admin", "hiring_manager", "recruiter", "hr_ops"] },
   "interviews.notes_read": { was: "INTERVIEW_NOTES_READ_ROLES + hasManageRole", full: ["admin", "hiring_manager", "recruiter"], own: ["panel_member"] },
-  "interviews.panel": { was: "PANEL_SURFACE_ROLES + isAdmin panellist checks", full: ["admin"], own: ["panel_member"] },
+  "interviews.panel": { was: "PANEL_SURFACE_ROLES + isAdmin panellist checks", full: ["admin"], own: ["panel_member", "hiring_manager"] },
   "interviews.panel_pools_write": { was: "PANEL_POOL_WRITE_ROLES", full: ["admin", "recruiter"] },
   "interviews.availability_admin": { was: "AVAILABILITY_EDIT_OTHERS_ROLES", full: ["admin"] },
   "offers.comp_desk": { was: "COMP_DESK_ROLES", full: ["admin", "hr_ops"] },

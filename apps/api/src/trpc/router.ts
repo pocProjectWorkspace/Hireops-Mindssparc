@@ -9880,6 +9880,34 @@ export const appRouter = router({
       const db = requireDb(ctx);
       const summary = await fetchInterviewDecisionSummary(db, input.interviewId);
       if (!summary) throw new TRPCError({ code: "NOT_FOUND", message: "Interview not found" });
+      // D-43 — a viewer who sits on this panel (e.g. the hiring manager leading
+      // the round) sees no co-panellist feedback until their own is submitted.
+      const viewerId = await resolveActorMembership(db, ctx);
+      const mine = viewerId
+        ? summary.panelists.find((p) => p.membershipId === viewerId)
+        : undefined;
+      if (mine && mine.feedbackState !== "submitted") {
+        return {
+          ...summary,
+          panelists: summary.panelists.map((p) =>
+            p.membershipId === viewerId
+              ? p
+              : {
+                  ...p,
+                  recommendation: null,
+                  scorecard: [],
+                  strengths: null,
+                  concerns: null,
+                  notes: null,
+                },
+          ),
+          rollup: {
+            ...summary.rollup,
+            counts: { strong_yes: 0, yes: 0, hold: 0, no: 0 },
+            leadRecommendation: mine.isLead ? summary.rollup.leadRecommendation : null,
+          },
+        };
+      }
       return summary;
     }),
 

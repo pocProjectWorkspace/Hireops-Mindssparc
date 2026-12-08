@@ -381,7 +381,9 @@ export const CAPABILITY_CATALOG = {
     description: "My interviews, interview brief and prep, scorecard submission.",
     scopes: OWN_OR_ALL,
     scopeNote: "own = only interviews where the member sits on the panel.",
-    defaults: { admin: "all", panel_member: "own" },
+    // D-44 — hiring managers lead their own rounds; without this they could
+    // never open or submit their scorecard.
+    defaults: { admin: "all", panel_member: "own", hiring_manager: "own" },
   },
   "interviews.panel_pools_write": {
     area: "interviews",

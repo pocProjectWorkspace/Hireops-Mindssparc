@@ -537,10 +537,14 @@ export async function buildCandidateAssessmentSummary(
       ? raw.find((p) => p.membershipId === viewer.membershipId)
       : undefined;
     const viewerSubmitted = mine?.feedbackState === "submitted";
-    const peerVisible = full || viewerSubmitted;
+    // D-43 — a full viewer who also SITS on this round (e.g. the hiring manager
+    // leading it) follows the panel-independence rule for this round until
+    // their own scorecard is submitted.
+    const roundFull = full && !(mine !== undefined && !viewerSubmitted);
+    const peerVisible = roundFull || viewerSubmitted;
 
     const feedback: AssessmentFeedbackEntry[] = raw.map((p) => {
-      const disclosure = full
+      const disclosure = roundFull
         ? "full"
         : panellistDisclosureFor(p, viewer.membershipId ?? "", viewerSubmitted);
       const isMe = viewer.membershipId !== null && p.membershipId === viewer.membershipId;
@@ -712,7 +716,7 @@ export async function buildCandidateAssessmentSummary(
       },
       // Human ratings only, and never for a panellist: an average over a panel
       // that includes the viewer leaks the others' ratings.
-      criterionAverages: full ? averageCriteria(criteria, raw) : [],
+      criterionAverages: roundFull ? averageCriteria(criteria, raw) : [],
       outcome,
       aiEvidence,
       notetaker: notesAllowed.has(r.id)
