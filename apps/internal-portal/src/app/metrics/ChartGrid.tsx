@@ -152,7 +152,7 @@ function PipelineFunnel({ funnel }: { funnel: GetHrMetricsOutput["funnel"] }) {
       empty={empty}
       emptyTitle="No applications in the pipeline yet"
     >
-      <ResponsiveContainer width="100%" height={280}>
+      <ResponsiveContainer width="100%" height={380}>
         <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 16, bottom: 16, left: 8 }}>
           <CartesianGrid horizontal={false} stroke={GRID} />
           <XAxis
@@ -171,7 +171,8 @@ function PipelineFunnel({ funnel }: { funnel: GetHrMetricsOutput["funnel"] }) {
           <YAxis
             type="category"
             dataKey="label"
-            width={120}
+            width={130}
+            interval={0}
             tick={{ fontSize: 11, fill: INK }}
             stroke={AXIS}
           />
@@ -203,7 +204,7 @@ function TimeInStage({ timeInStage }: { timeInStage: GetHrMetricsOutput["timeInS
       empty={empty}
       emptyTitle="No completed stage transitions yet"
     >
-      <ResponsiveContainer width="100%" height={280}>
+      <ResponsiveContainer width="100%" height={380}>
         <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 16, bottom: 16, left: 8 }}>
           <CartesianGrid horizontal={false} stroke={GRID} />
           <XAxis
@@ -221,7 +222,8 @@ function TimeInStage({ timeInStage }: { timeInStage: GetHrMetricsOutput["timeInS
           <YAxis
             type="category"
             dataKey="label"
-            width={120}
+            width={130}
+            interval={0}
             tick={{ fontSize: 11, fill: INK }}
             stroke={AXIS}
           />
@@ -375,7 +377,7 @@ function AiSpend({ aiSpend }: { aiSpend: GetHrMetricsOutput["aiSpend"] }) {
   return (
     <Panel
       title="AI spend"
-      subtitle="Daily Anthropic cost, USD · last 14 days"
+      subtitle="Daily AI cost, USD · last 14 days"
       empty={aiSpend.length === 0}
       emptyTitle="No AI usage in the last 14 days"
     >

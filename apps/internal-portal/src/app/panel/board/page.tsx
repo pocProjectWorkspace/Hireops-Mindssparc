@@ -23,7 +23,7 @@ export default async function PanelBoardPage() {
   if (!allowed) {
     return (
       <AppShell
-        title="All interviews"
+        title="My interview board"
         isAdmin={isAdmin}
         roles={session.roles}
         active="panel-board"
@@ -39,7 +39,7 @@ export default async function PanelBoardPage() {
 
   return (
     <AppShell
-      title="All interviews"
+      title="My interview board"
       isAdmin={isAdmin}
       roles={session.roles}
       active="panel-board"

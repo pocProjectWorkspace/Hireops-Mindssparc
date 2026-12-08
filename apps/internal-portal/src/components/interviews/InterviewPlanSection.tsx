@@ -279,7 +279,14 @@ export function InterviewPlanSection({
                 />
                 <Select
                   label="Scorecard"
-                  options={SCORECARD_OPTIONS}
+                  options={
+                    SCORECARD_OPTIONS.some((o) => o.value === r.scorecardTemplate)
+                      ? SCORECARD_OPTIONS
+                      : [
+                          ...SCORECARD_OPTIONS,
+                          { value: r.scorecardTemplate, label: readableKey(r.scorecardTemplate) },
+                        ]
+                  }
                   value={r.scorecardTemplate}
                   disabled={!canManage}
                   onValueChange={(v) => update(idx, { scorecardTemplate: v as Scorecard })}
@@ -293,6 +300,17 @@ export function InterviewPlanSection({
                   onChange={(e) => update(idx, { competencyFocus: e.target.value })}
                   placeholder="system_design, ownership"
                 />
+                {r.competencyFocus.trim() ? (
+                  <p className="mt-1 text-xs text-neutral-500">
+                    Panel sees:{" "}
+                    {r.competencyFocus
+                      .split(",")
+                      .map((c) => c.trim())
+                      .filter(Boolean)
+                      .map(readableKey)
+                      .join(", ")}
+                  </p>
+                ) : null}
               </div>
               <div className="mt-3">
                 <Select
@@ -355,4 +373,13 @@ export function InterviewPlanSection({
       ) : null}
     </Card>
   );
+}
+
+/** D-07 / D-23 — "solenis_functional" → "Solenis Functional". */
+function readableKey(key: string): string {
+  return key
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
 }

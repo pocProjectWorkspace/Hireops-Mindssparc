@@ -68,7 +68,7 @@ export function ReportInsightsBox({
             number in a sentence is checked against these figures, and any sentence carrying a
             different number is removed
             {data.dropped > 0 ? ` (${data.dropped} removed this time)` : ""}. Refreshed at most
-            every 15 minutes · {data.promptVersion}
+            every 15 minutes
             {data.cached ? " · cached" : ""}.
           </p>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-0.5 sm:grid-cols-2">

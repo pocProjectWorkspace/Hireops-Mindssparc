@@ -199,8 +199,6 @@ function AnalysisBody({
             {rationale.generatedAt ? (
               <p className="text-[11px] text-neutral-400">
                 Written {new Date(rationale.generatedAt).toLocaleString("en-GB")}
-                {rationale.model ? ` · ${rationale.model}` : ""}
-                {rationale.promptVersion ? ` · ${rationale.promptVersion}` : ""}
                 {rationale.verdictSnapshot !== row.verdict
                   ? " · verdict changed since, regenerate"
                   : ""}

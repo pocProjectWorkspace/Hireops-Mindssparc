@@ -106,13 +106,9 @@ export function AIScoreBadge({
           {skipped ? (
             <p className="text-xs text-neutral-500">Scoring disabled</p>
           ) : exp.model ? (
-            <p className="text-xs text-neutral-500">
-              Scored by <span className="font-mono">{exp.model}</span>
-            </p>
+            <p className="text-xs text-neutral-500">Scored by HireOps AI</p>
           ) : scoredBy ? (
-            <p className="text-xs text-neutral-500">
-              Scored by <span className="font-mono">{scoredBy}</span>
-            </p>
+            <p className="text-xs text-neutral-500">Scored by HireOps AI</p>
           ) : null}
         </div>
         {showScore ? (

@@ -483,10 +483,10 @@ describe("R1.4 — /reports executive summary (board pack)", () => {
       pipe.timeToFill.medianDays,
       "the headline median IS the pipeline report's median",
     );
+    // N-30: acceptance is accepted ÷ decided (accepted + declined), as in Ask your data.
+    const decided = pipe.offers.accepted + pipe.offers.declined;
     const expectedAcceptance =
-      pipe.offers.extended > 0
-        ? Math.round((pipe.offers.accepted / pipe.offers.extended) * 1000) / 10
-        : null;
+      decided > 0 ? Math.round((pipe.offers.accepted / decided) * 1000) / 10 : null;
     assert.equal(summary.headline.offerAcceptanceRate, expectedAcceptance);
 
     // ── the aging report owns "how old is the oldest open req" ──

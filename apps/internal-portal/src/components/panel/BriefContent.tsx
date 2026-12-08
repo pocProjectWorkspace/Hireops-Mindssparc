@@ -9,7 +9,7 @@ import { RecommendationChip } from "@/components/patterns";
 import { trpc, handleTRPCError } from "@/lib/trpc-client";
 import type { GetPanelInterviewBriefOutput, GetInterviewPrepOutput } from "@hireops/api-types";
 import { SKILLS_MATCH_AMBER_THRESHOLD } from "@hireops/api-types";
-import { humanizeSentence } from "@/lib/labels";
+import { humanize, humanizeSentence } from "@/lib/labels";
 import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
 import { formatLocalDateTime, formatLocalWindow } from "@/lib/local-time";
 
@@ -146,7 +146,7 @@ export function BriefContent({
           <div className="flex flex-wrap gap-1.5">
             {brief.round.competencyFocus.map((cf) => (
               <Badge key={cf} tone="info">
-                {cf}
+                {humanize(cf)}
               </Badge>
             ))}
           </div>
@@ -356,8 +356,7 @@ function InterviewPrepSection({ interviewId }: { interviewId: string }) {
           </div>
           {prep.generatedAt ? (
             <p className="text-xs text-neutral-400">
-              Generated {formatWhen(prep.generatedAt)}
-              {prep.model ? ` · ${prep.model}` : ""} · one AI call per generate, cost-logged.
+              Generated {formatWhen(prep.generatedAt)}· one AI call per generate, cost-logged.
             </p>
           ) : null}
         </div>

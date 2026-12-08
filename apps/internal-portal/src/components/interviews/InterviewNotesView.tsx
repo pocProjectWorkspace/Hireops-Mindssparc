@@ -238,8 +238,6 @@ function NotesBlock({ notes }: { notes: NonNullable<GetInterviewNotesOutput["not
           <Badge tone="accent">AI-generated</Badge>
           <span className="text-[11px] text-neutral-500">
             Summarised from the transcript
-            {notes.model ? ` · ${notes.model}` : ""}
-            {notes.promptVersion ? ` · prompt ${notes.promptVersion}` : ""}
             {generated ? ` · ${generated}` : ""}
           </span>
         </div>

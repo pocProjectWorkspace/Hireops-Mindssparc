@@ -128,7 +128,7 @@ export function InterviewScheduleSection({ applicationId }: Props) {
                 disabled={cancelOffer.isPending}
                 onClick={() => cancelOffer.mutate({ offerId: o.id })}
               >
-                Withdraw offer
+                Withdraw time options
               </Button>
             </li>
           ))}

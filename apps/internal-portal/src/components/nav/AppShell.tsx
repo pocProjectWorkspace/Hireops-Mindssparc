@@ -478,7 +478,7 @@ export const MAIN_NAV: NavItem[] = [
     // PANEL-02: the session board — my interviews as a filterable board.
     // panel_member + admin only. "My interviews" (/panel) stays the card list.
     key: "panel-board",
-    label: "All interviews",
+    label: "My interview board",
     href: "/panel/board",
     icon: <IconPanelBoard />,
     caps: ["interviews.panel"],
