@@ -5886,7 +5886,11 @@ export const appRouter = router({
         for (let i = 0; i < toCreate.length; i += WORKDAY_IMPORT_BATCH_SIZE) {
           const batch = toCreate.slice(i, i + WORKDAY_IMPORT_BATCH_SIZE);
           const clashes = await db
-            .select({ businessUnitId: positions.businessUnitId, title: positions.title })
+            .select({
+              id: positions.id,
+              businessUnitId: positions.businessUnitId,
+              title: positions.title,
+            })
             .from(positions)
             .where(
               and(
@@ -5895,27 +5899,34 @@ export const appRouter = router({
                 inArray(positions.title, [...new Set(batch.map((b) => b.resolved.title))]),
               ),
             );
-          for (const c of clashes) taken.add(clashKey(c.businessUnitId, c.title));
+          // D-28 — an existing active role with the same title + unit gets a NEW
+          // requisition (another Workday JR for that role), not a silent skip.
+          const existingPos = new Map(
+            clashes.map((c) => [clashKey(c.businessUnitId, c.title), c.id] as const),
+          );
 
           for (const { row, resolved } of batch) {
             const jrId = row.jobRequisitionId;
             const title = resolved.title;
             const key = clashKey(resolved.businessUnitId, title);
             if (taken.has(key)) {
+              // Two rows of THIS file for the same title + unit.
               results.push({
                 jobRequisitionId: jrId,
                 title,
                 outcome: "skipped",
                 requisitionId: null,
-                message: `An active position titled "${title}" already exists in that business unit`,
+                message: `Another row in this file already creates "${title}" in that business unit`,
               });
               continue;
             }
             taken.add(key);
+            const reusePositionId = existingPos.get(key);
 
             const created = await insertRequisitionDraftChain(db, {
               tenantId,
               membershipId,
+              ...(reusePositionId ? { existingPositionId: reusePositionId } : {}),
               input: {
                 title,
                 businessUnitId: resolved.businessUnitId,
@@ -32030,6 +32041,9 @@ async function insertRequisitionDraftChain(
     primaryRecruiterId?: string;
     transitionReason?: string;
     transitionMetadata?: Record<string, unknown>;
+    /** D-28 — open a new requisition on this existing position (a second
+     *  Workday JR for the same role) instead of creating a position. */
+    existingPositionId?: string;
   },
 ): Promise<{ requisitionId: string; positionId: string; jdVersionId: string }> {
   const { tenantId, membershipId, input } = opts;
@@ -32149,47 +32163,56 @@ async function insertRequisitionDraftChain(
   // the same BU (partial unique) — surface a clean 400 rather than a
   // raw 23505 so the hiring manager can pick a more specific title.
   let positionId: string;
-  try {
-    const [pos] = await db
-      .insert(positions)
-      .values({
-        tenantId,
-        businessUnitId,
-        title: input.title.trim(),
-        level: input.seniority ?? arch.jobLevelLabel ?? null,
-        jobFunction: arch.jobFunctionLabel,
-        locationType: input.locationType,
-        primaryLocation: input.primaryLocation ?? arch.locationName ?? null,
-        locationId: arch.locationId,
-        jobProfileId: arch.jobProfileId,
-        jobFunctionId: arch.jobFunctionId,
-        jobLevelId: arch.jobLevelId,
-        // BUG-6 — keep the wizard's employment type for JD generation.
-        employmentType: input.employmentType?.trim() || null,
-        compBandMin: compBandMin !== undefined ? String(compBandMin) : null,
-        compBandMax: compBandMax !== undefined ? String(compBandMax) : null,
-        compCurrency: compCurrency ?? null,
-        compBandId,
-        hiringManagerId,
-        createdBy: membershipId,
-      })
-      .returning({ id: positions.id });
-    if (!pos) {
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "position insert returned no row",
-      });
+  let jdVersionNumber = 1;
+  if (opts.existingPositionId) {
+    positionId = opts.existingPositionId;
+    const [v] = await db
+      .select({ n: dsql<number>`coalesce(max(${jdVersions.versionNumber}), 0)::int` })
+      .from(jdVersions)
+      .where(eq(jdVersions.positionId, positionId));
+    jdVersionNumber = (v?.n ?? 0) + 1;
+  } else
+    try {
+      const [pos] = await db
+        .insert(positions)
+        .values({
+          tenantId,
+          businessUnitId,
+          title: input.title.trim(),
+          level: input.seniority ?? arch.jobLevelLabel ?? null,
+          jobFunction: arch.jobFunctionLabel,
+          locationType: input.locationType,
+          primaryLocation: input.primaryLocation ?? arch.locationName ?? null,
+          locationId: arch.locationId,
+          jobProfileId: arch.jobProfileId,
+          jobFunctionId: arch.jobFunctionId,
+          jobLevelId: arch.jobLevelId,
+          // BUG-6 — keep the wizard's employment type for JD generation.
+          employmentType: input.employmentType?.trim() || null,
+          compBandMin: compBandMin !== undefined ? String(compBandMin) : null,
+          compBandMax: compBandMax !== undefined ? String(compBandMax) : null,
+          compCurrency: compCurrency ?? null,
+          compBandId,
+          hiringManagerId,
+          createdBy: membershipId,
+        })
+        .returning({ id: positions.id });
+      if (!pos) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "position insert returned no row",
+        });
+      }
+      positionId = pos.id;
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `An active position titled "${input.title.trim()}" already exists in ${departmentLabel}. Pick a more specific title.`,
+        });
+      }
+      throw err;
     }
-    positionId = pos.id;
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `An active position titled "${input.title.trim()}" already exists in ${departmentLabel}. Pick a more specific title.`,
-      });
-    }
-    throw err;
-  }
 
   // Draft JD version — placeholder body; the JD step fills it. jd_text
   // is NOT NULL, so seed a sentinel we can detect as "not yet drafted".
@@ -32198,7 +32221,7 @@ async function insertRequisitionDraftChain(
     .values({
       tenantId,
       positionId,
-      versionNumber: 1,
+      versionNumber: jdVersionNumber,
       status: "draft",
       jdText: JD_DRAFT_PLACEHOLDER,
       summary: null,

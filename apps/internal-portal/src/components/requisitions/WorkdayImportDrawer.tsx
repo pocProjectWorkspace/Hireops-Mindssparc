@@ -194,6 +194,8 @@ function WorkdayImportDrawer({ onClose }: { onClose: () => void }) {
     enabled: source?.kind === "sample",
   });
   const uploadPreview = trpc.previewWorkdayRequisitionUpload.useMutation();
+  const lastUploadPreview = useRef<typeof uploadPreview.data>(undefined);
+  if (uploadPreview.data) lastUploadPreview.current = uploadPreview.data;
   const importMut = trpc.importWorkdayRequisitions.useMutation({
     onSuccess: async (data) => {
       setResult(data);
@@ -217,8 +219,10 @@ function WorkdayImportDrawer({ onClose }: { onClose: () => void }) {
         }
       : source?.kind === "upload"
         ? {
-            data: uploadPreview.data,
-            isLoading: uploadPreview.isPending && !uploadPreview.data,
+            // D-28 — after an import the preview is re-read; keep showing the last
+            // one meanwhile so the import result isn't replaced by "Reading…".
+            data: uploadPreview.data ?? lastUploadPreview.current,
+            isLoading: uploadPreview.isPending && !uploadPreview.data && !lastUploadPreview.current,
             error: uploadPreview.error?.message ?? null,
           }
         : { data: undefined, isLoading: false, error: null };
@@ -233,6 +237,7 @@ function WorkdayImportDrawer({ onClose }: { onClose: () => void }) {
   const isSample = source?.kind === "sample";
 
   const resetPreviewState = () => {
+    lastUploadPreview.current = undefined;
     setSelectedId(null);
     setPage(0);
     setResult(null);
