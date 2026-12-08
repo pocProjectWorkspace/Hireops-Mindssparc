@@ -131,7 +131,7 @@ import {
   type ApplicationStage,
   type TenantBoundDb,
 } from "@hireops/db";
-import { evaluateKnockouts, type KnockoutInput } from "@hireops/ai-scoring";
+import { yearsFromWorkHistory, evaluateKnockouts, type KnockoutInput } from "@hireops/ai-scoring";
 import { SLA_THRESHOLDS_HOURS, resolveSlaThresholds } from "../lib/sla-thresholds";
 import { displayNamesForMemberships } from "../lib/membership-names";
 import {
@@ -4577,7 +4577,8 @@ export const appRouter = router({
               tenantId: req.tenantId,
             });
             parsedSkills = parsed;
-            yearsOfExperience = parsed.total_years_experience;
+            // D-18 — the CV's own job dates win over the parser's estimate.
+            yearsOfExperience = yearsFromWorkHistory(parsed) ?? parsed.total_years_experience;
             parserConfidence = parsed.parse_metadata.confidence_score;
             if (parsed.parse_metadata.confidence_score === 0) parseStatus = "parse_failed";
           } catch (err) {

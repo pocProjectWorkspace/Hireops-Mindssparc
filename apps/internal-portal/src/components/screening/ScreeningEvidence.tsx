@@ -195,7 +195,9 @@ export function ScreeningEvidenceList({ evidence }: { evidence: ScreeningEvidenc
 function Provenance({ evidence }: { evidence: ScreeningEvidenceView }) {
   return (
     <p className="mt-3 text-xs text-neutral-500">
-      Quotes are copied from the parsed CV and checked word-for-word before they are shown
+      Quotes come from the text HireOps read from the CV (job history, summary and the CV's own
+      skills list) and are checked word-for-word against it before they are shown; a skills-list
+      quote may join items the CV lists separately
       {evidence.quotesDropped > 0
         ? `; ${evidence.quotesDropped} that could not be verified ${evidence.quotesDropped === 1 ? "was" : "were"} removed`
         : ""}

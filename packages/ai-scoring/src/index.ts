@@ -56,6 +56,8 @@ export {
   type ScreeningEvidenceCounts,
   type RawScreeningCriterion,
   type ReconciledScreeningEvidence,
+  yearsFromWorkHistory,
+  isGenericSkillRestatement,
 } from "./screening-evidence";
 
 // Verbatim-quote matcher shared with the AI-interview evidence engine.

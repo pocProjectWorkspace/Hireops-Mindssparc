@@ -111,12 +111,27 @@ export function buildScreeningCriteria(input: {
       : t;
   };
 
+  // D-15 — requirement lines that only restate a skill ("Hands-on experience
+  // with GST") add nothing and double every count; JD sentences that are more
+  // specific than a skill keyword ("Working knowledge of Indian GST and TDS")
+  // cover that keyword, so the keyword isn't screened a second time.
+  const requirementLines = input.jdRequirements
+    .map((line) => clip(line.replace(/^[\s•*\-–—]+/, "")))
+    .filter((l) => l.length > 0 && !isGenericSkillRestatement(l));
+  const requirementKeys = requirementLines.map(looseKey);
+
   let mh = 0;
   for (const s of input.jdSkills) {
     if (!s.isRequired) continue;
     const label = clip(s.skillName);
     const norm = normaliseForQuoteMatch(label);
     if (!label || seen.has(norm)) continue;
+    const skillKey = looseKey(label);
+    if (
+      skillKey.length >= 2 &&
+      requirementKeys.some((r) => r !== skillKey && containsTerm(r, skillKey))
+    )
+      continue;
     if (mh >= MAX_MUST_HAVE_CRITERIA) break;
     seen.add(norm);
     mh += 1;
@@ -124,8 +139,7 @@ export function buildScreeningCriteria(input: {
   }
 
   let rq = 0;
-  for (const line of input.jdRequirements) {
-    const label = clip(line.replace(/^[\s•*\-–—]+/, ""));
+  for (const label of requirementLines) {
     const norm = normaliseForQuoteMatch(label);
     if (!label || seen.has(norm)) continue;
     if (rq >= MAX_REQUIREMENT_CRITERIA) break;
@@ -134,6 +148,63 @@ export function buildScreeningCriteria(input: {
     out.push({ key: `rq-${rq}`, kind: "requirement", label });
   }
   return out;
+}
+
+/** Lower-case, hyphens/slashes/punctuation folded to spaces: "Procure-to-Pay (P2P)" → "procure to pay p2p". */
+function looseKey(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Whole-word containment on loose keys ("gst" in "indian gst and tds", not "gst" in "gstin"). */
+function containsTerm(haystack: string, needle: string): boolean {
+  return ` ${haystack} `.includes(` ${needle} `);
+}
+
+/** "Hands-on experience with X", "Experience in X", "Knowledge of X" — a skill restated, not a requirement. */
+const GENERIC_RESTATEMENT =
+  /^(hands[- ]on\s+)?(experience|expertise|knowledge|proficiency|familiarity|skills?)\s+(with|in|of)\s+[^.,;]{1,60}$/i;
+export function isGenericSkillRestatement(line: string): boolean {
+  return GENERIC_RESTATEMENT.test(line.trim().replace(/\.$/, ""));
+}
+
+/**
+ * Years of experience worked out from the CV's own job dates (overlaps merged),
+ * so a parser estimate can't contradict the dates on the CV (D-18). Null when
+ * the dates can't be read.
+ */
+export function yearsFromWorkHistory(p: ParserOutput, now: Date = new Date()): number | null {
+  const toMonth = (d: string | null | undefined): number | null => {
+    if (!d) return null;
+    const m = /^(\d{4})(?:[-/](\d{1,2}))?/.exec(d.trim());
+    if (!m) return null;
+    return Number(m[1]) * 12 + (m[2] ? Number(m[2]) - 1 : 0);
+  };
+  const nowM = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const spans: [number, number][] = [];
+  const roles = p.work_history.length > 0 ? p.work_history : p.current_role ? [p.current_role] : [];
+  for (const w of roles as { start_date: string; end_date?: string | null }[]) {
+    const a = toMonth(w.start_date);
+    const b = w.end_date ? toMonth(w.end_date) : nowM;
+    if (a === null || b === null || b < a || a > nowM) continue;
+    spans.push([a, Math.min(b, nowM)]);
+  }
+  if (spans.length === 0) return null;
+  spans.sort((x, y) => x[0] - y[0]);
+  let total = 0;
+  let [cs, ce] = spans[0]!;
+  for (const [s2, e2] of spans.slice(1)) {
+    if (s2 <= ce) ce = Math.max(ce, e2);
+    else {
+      total += ce - cs + 1;
+      cs = s2;
+      ce = e2;
+    }
+  }
+  total += ce - cs + 1;
+  return Math.round((total / 12) * 10) / 10;
 }
 
 /**
@@ -161,8 +232,11 @@ export function jdRequirementsFromMetadata(aiMetadata: unknown): string[] {
  */
 export function renderCvForScreening(p: ParserOutput): string {
   const lines: string[] = [];
-  if (p.total_years_experience !== null) {
-    lines.push(`Total years of experience: ${p.total_years_experience}`);
+  // D-18 — prefer the figure the CV's own job dates give.
+  const datedYears = yearsFromWorkHistory(p);
+  const years = datedYears ?? p.total_years_experience;
+  if (years !== null) {
+    lines.push(`Total years of experience (from the CV's job dates): ${years}`);
   }
   if (p.summary && p.summary.trim()) {
     lines.push("Summary:", p.summary.trim());
@@ -193,7 +267,8 @@ export function renderCvForScreening(p: ParserOutput): string {
   }
 
   if (p.skills.technical.length > 0) lines.push(`Skills: ${p.skills.technical.join(", ")}`);
-  if (p.skills.domain.length > 0) lines.push(`Domain skills: ${p.skills.domain.join(", ")}`);
+  // D-20 — "domain" skills are inferred by the parser (e.g. from employer
+  // names), not written in the CV, so they are not quotable evidence.
   if (p.skills.certifications.length > 0) {
     lines.push("Certifications:");
     for (const c of p.skills.certifications) {

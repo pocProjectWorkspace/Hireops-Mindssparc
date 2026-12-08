@@ -506,12 +506,52 @@ export function workdayJdSections(
   const where = [row.supervisoryOrganization.trim(), row.location.trim()]
     .filter(Boolean)
     .join(", ");
-  const head = `${title}${profile ? ` (${profile})` : ""}${where ? ` in ${where}` : ""}.`;
-  return {
-    summary: `${head} Imported from ${sourceLabel}, Workday requisition ${row.jobRequisitionId} — review and edit before submitting.`,
-    responsibilities: [...row.jobDescription],
-    requirements: row.skills.map((s) => `Hands-on experience with ${s}`),
-  };
+  void title;
+  void profile;
+  // D-05 — a clean, candidate-safe line (no internal "review before submitting" note).
+  const summary = [
+    row.supervisoryOrganization.trim() ? `Team: ${row.supervisoryOrganization.trim()}` : null,
+    row.location.trim() ? `Location: ${row.location.trim()}` : null,
+    `Workday requisition ${row.jobRequisitionId}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  void sourceLabel;
+  void where;
+  // D-15 / D-21 — the JD's own "Must-have requirements" sentences are what
+  // screening checks; skills stay as skills (no "Hands-on experience with X"
+  // restatements, which doubled every count).
+  const { responsibilities, requirements } = splitMustHaves(row.jobDescription);
+  return { summary, responsibilities, requirements };
+}
+
+const MUST_HAVE_HEADING = /^must[- ]have(s)?(\s+requirements?)?\s*:?$/i;
+
+/**
+ * Split a Workday description into responsibilities and must-have
+ * requirements: the lines after a "Must-have requirements" heading, up to the
+ * next heading (a short line without a full stop), are requirements.
+ */
+export function splitMustHaves(lines: readonly string[]): {
+  responsibilities: string[];
+  requirements: string[];
+} {
+  const responsibilities: string[] = [];
+  const requirements: string[] = [];
+  let inMustHaves = false;
+  const isHeading = (l: string) => l.length <= 60 && !/[.;]$/.test(l) && !/^[-•*]/.test(l);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (MUST_HAVE_HEADING.test(line)) {
+      inMustHaves = true;
+      continue;
+    }
+    if (inMustHaves && isHeading(line)) inMustHaves = false;
+    if (inMustHaves) requirements.push(line.replace(/^[-•*]\s*/, ""));
+    else responsibilities.push(line);
+  }
+  return { responsibilities, requirements };
 }
 
 /** The built-in demo sample as normalised rows (target date resolved from today). */
