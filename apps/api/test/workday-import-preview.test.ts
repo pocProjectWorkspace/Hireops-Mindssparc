@@ -35,6 +35,7 @@ import {
   targetHireDateIso,
   WorkdayImportFileError,
   workdayJdSections,
+  splitMustHaves,
   workdayRowsFromTable,
   workdaySampleRows,
   type WorkdayTenantLookups,
@@ -245,12 +246,39 @@ describe("workday import — row mapping", () => {
     assert.equal(done.alreadyImported?.requisitionId, "00000000-0000-4000-8000-000000000001");
   });
 
-  it("seeds JD sections from the description + skills, naming the source", () => {
+  it("seeds JD sections from the description, with a clean summary", () => {
     const s = workdayJdSections(row0, 'the Workday export "reqs.csv"');
-    assert.deepEqual(s.responsibilities, row0.jobDescription);
-    assert.equal(s.requirements.length, row0.skills.length);
+    // No "Must-have requirements" heading in this row: everything stays a
+    // responsibility and no "Hands-on experience with X" lines are invented (D-15).
+    assert.deepEqual(
+      s.responsibilities,
+      row0.jobDescription.filter((l) => l.trim()),
+    );
+    assert.equal(s.requirements.length, 0);
     assert.ok(s.summary.includes("JR-24117"));
-    assert.ok(s.summary.includes('"reqs.csv"'));
+    assert.ok(!s.summary.includes("review and edit"));
+  });
+
+  it("splits the JD's must-have sentences into requirements (D-15 / D-21)", () => {
+    const out = splitMustHaves([
+      "About the role",
+      "Process invoices end to end.",
+      "Must-have requirements",
+      "At least 2 years of Accounts Payable experience.",
+      "Working knowledge of GST and TDS.",
+      "Good to have",
+      "CA Inter or MBA Finance.",
+    ]);
+    assert.deepEqual(out.requirements, [
+      "At least 2 years of Accounts Payable experience.",
+      "Working knowledge of GST and TDS.",
+    ]);
+    assert.deepEqual(out.responsibilities, [
+      "About the role",
+      "Process invoices end to end.",
+      "Good to have",
+      "CA Inter or MBA Finance.",
+    ]);
   });
 });
 

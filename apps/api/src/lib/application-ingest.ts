@@ -41,7 +41,7 @@ import {
   type ApplicationSource,
   type TenantBoundDb,
 } from "@hireops/db";
-import { evaluateKnockouts, type KnockoutInput } from "@hireops/ai-scoring";
+import { evaluateKnockouts, yearsFromWorkHistory, type KnockoutInput } from "@hireops/ai-scoring";
 import { parseResume, type ParserOutput } from "@hireops/ai-client";
 import type { Logger } from "@hireops/observability";
 import {
@@ -224,7 +224,8 @@ export async function parseStoredResume(
       parseStatus: parsed.parse_metadata.confidence_score === 0 ? "parse_failed" : "received",
       parsed,
       parserConfidence: parsed.parse_metadata.confidence_score,
-      yearsOfExperience: parsed.total_years_experience,
+      // D-18 — the CV's own job dates win over the parser's estimate.
+      yearsOfExperience: yearsFromWorkHistory(parsed) ?? parsed.total_years_experience,
     };
   } catch (err) {
     opts.log.error({ err, request_id: opts.requestId }, `${opts.logLabel}: parseResume threw`);

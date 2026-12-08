@@ -26,6 +26,7 @@ import {
   screeningSortKey,
   type RawScreeningCriterion,
   type ScreeningCriterion,
+  yearsFromWorkHistory,
 } from "../src";
 
 const CV: ParserOutput = {
@@ -141,7 +142,8 @@ describe("renderCvForScreening — no contact details or protected-attribute pro
   it("carries the job-relevant content", () => {
     expect(text).toContain("Led the month-end close for 3 entities using SAP S/4HANA.");
     expect(text).toContain("Chartered Accountant (ICAI, 2015)");
-    expect(text).toContain("Domain skills: IFRS");
+    // D-20: parser-inferred domain skills are not quotable CV evidence.
+    expect(text).not.toContain("Domain skills:");
   });
   it("omits name, contact, location, spoken languages and compensation", () => {
     for (const absent of [
@@ -350,5 +352,52 @@ describe("prompt (pc6-v1)", () => {
       caveats: [],
     });
     expect(parsed.criteria).toEqual([]);
+  });
+});
+
+describe("D-15 / D-18 criteria and experience", () => {
+  const skills = ["Accounts Payable", "GST", "TDS", "Invoice Processing", "SAP FI/MM"].map(
+    (skillName) => ({
+      skillName,
+      weight: 1,
+      isRequired: true,
+    }),
+  );
+
+  it("drops requirement lines that only restate a skill", () => {
+    const c = buildScreeningCriteria({
+      jdSkills: skills,
+      jdRequirements: skills.map((s) => `Hands-on experience with ${s.skillName}`),
+    });
+    expect(c.map((x) => x.label)).toEqual(skills.map((s) => s.skillName));
+  });
+
+  it("does not screen a skill twice when a JD sentence covers it", () => {
+    const c = buildScreeningCriteria({
+      jdSkills: skills,
+      jdRequirements: [
+        "At least 2 years hands-on Accounts Payable / Procure-to-Pay (P2P) experience.",
+        "Working knowledge of Indian GST and TDS on vendor invoices.",
+        "Working experience of SAP FI/MM for AP (e.g. MIRO, FB60).",
+      ],
+    });
+    const labels = c.map((x) => x.label);
+    expect(labels).toContain("Invoice Processing");
+    expect(labels).not.toContain("GST");
+    expect(labels).not.toContain("Accounts Payable");
+    expect(labels.filter((l) => l.startsWith("At least 2 years"))).toHaveLength(1);
+    expect(c).toHaveLength(4);
+  });
+
+  it("works out years from the CV's job dates, merging overlaps", () => {
+    const now = new Date(Date.UTC(2026, 11, 8));
+    const p = {
+      work_history: [
+        { title: "AP Analyst", company: "A", start_date: "2019-10", end_date: null },
+        { title: "AP Exec", company: "B", start_date: "2018-01", end_date: "2019-12" },
+      ],
+      current_role: null,
+    } as unknown as Parameters<typeof yearsFromWorkHistory>[0];
+    expect(yearsFromWorkHistory(p, now)).toBe(9); // Jan 2018 – Dec 2026, overlap merged
   });
 });
