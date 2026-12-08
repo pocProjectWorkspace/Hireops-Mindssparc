@@ -84,8 +84,8 @@ export function UsersAdminClient({ initialUsers }: { initialUsers: TenantUserAdm
             Users &amp; roles
           </h1>
           <p className="mt-1 max-w-prose text-sm text-neutral-500">
-            Manage member accounts and role assignments. Role and status changes take effect the
-            next time the member signs in (the access token is stamped at sign-in).
+            Manage member accounts and role assignments. A role change applies on the member&apos;s
+            next page load, within about a minute, without signing out.
           </p>
         </div>
         <Badge tone="neutral">

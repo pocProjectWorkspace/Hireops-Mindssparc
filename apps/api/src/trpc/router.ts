@@ -4468,6 +4468,10 @@ function parseRecruiterBriefContent(
   return parsed.success ? parsed.data : null;
 }
 
+/** D-60 — api_audit_logs actions that are configuration changes (shown on the audit page). */
+const CONFIG_AUDIT_ACTION_RE =
+  "^(update|upsert|set|archive|delete|create)_(tenant_|policy_|system_|scheduling_settings|diversity_slate_settings|pre_joining_settings|candidate_field_policy|custom_role|membership_roles|job_(profile|function|level)|tenant_lookup|interview_round_template|ai_|sla_|email_template|branding|governance|retention|bias|approval_(routing|policy|chain|matrix)|comp_band|business_unit|panel_pool|report_digest|welcome_source|learning_|modules|urgency|offer_policy|org_)";
+
 export const appRouter = router({
   // PC-8 / PC-9 / PC-10 — in-app interview scheduling (availability, slot
   // proposal, candidate self-pick / reschedule, panellist can't-attend). Flat
@@ -10972,24 +10976,99 @@ export const appRouter = router({
         .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
         .limit(limit + 1);
 
-      const hasMore = rows.length > limit;
-      const pageRows = hasMore ? rows.slice(0, limit) : rows;
-      const items: AuditEventRow[] = pageRows.map((r) => ({
-        id: r.id,
-        entity_type: r.entityType,
-        entity_id: r.entityId,
-        action: r.action,
-        actor_user_id: r.actorUserId,
-        actor_membership_id: r.actorMembershipId,
-        request_id: r.requestId,
-        source: r.source,
-        changed_columns: r.changedColumns ?? null,
-        before_data: r.beforeData ?? null,
-        after_data: r.afterData ?? null,
-        created_at: toIsoString(r.createdAt) ?? new Date(0).toISOString(),
-      }));
+      // D-60 — configuration changes (labels, policy parameters, roles, …) update
+      // tenants.settings / config tables that the row-change trigger can't see,
+      // so they were missing here. They ARE in the per-action api_audit_logs
+      // (who, when, the submitted values); merge them in as "configuration".
+      const wantConfig =
+        !input.entityId &&
+        (!input.action || input.action === "update") &&
+        (!input.entityTypes ||
+          input.entityTypes.length === 0 ||
+          input.entityTypes.includes("configuration"));
+      const configRows = wantConfig
+        ? await poolDb
+            .select({
+              id: apiAuditLogs.id,
+              action: apiAuditLogs.action,
+              actorUserId: apiAuditLogs.actorUserId,
+              actorMembershipId: apiAuditLogs.actorMembershipId,
+              requestId: apiAuditLogs.requestId,
+              inputJson: apiAuditLogs.inputJson,
+              createdAt: apiAuditLogs.createdAt,
+            })
+            .from(apiAuditLogs)
+            .where(
+              and(
+                eq(apiAuditLogs.tenantId, tenantId),
+                dsql`${apiAuditLogs.action} ~ ${CONFIG_AUDIT_ACTION_RE}`,
+                ...(input.from ? [gte(apiAuditLogs.createdAt, new Date(input.from))] : []),
+                ...(input.to ? [lte(apiAuditLogs.createdAt, new Date(input.to))] : []),
+                ...(decoded
+                  ? [
+                      dsql`(${apiAuditLogs.createdAt}, ${apiAuditLogs.id}) < (${decoded.createdAt.toISOString()}::timestamptz, ${decoded.id}::uuid)`,
+                    ]
+                  : []),
+              ),
+            )
+            .orderBy(desc(apiAuditLogs.createdAt), desc(apiAuditLogs.id))
+            .limit(limit + 1)
+        : [];
 
-      const lastRow = pageRows[pageRows.length - 1];
+      type Merged = { createdAt: Date; id: string; row: AuditEventRow };
+      const merged: Merged[] = [
+        ...rows.map((r) => ({
+          createdAt: r.createdAt,
+          id: r.id,
+          row: {
+            id: r.id,
+            entity_type: r.entityType,
+            entity_id: r.entityId,
+            action: r.action,
+            actor_user_id: r.actorUserId,
+            actor_membership_id: r.actorMembershipId,
+            request_id: r.requestId,
+            source: r.source,
+            changed_columns: r.changedColumns ?? null,
+            before_data: r.beforeData ?? null,
+            after_data: r.afterData ?? null,
+            created_at: toIsoString(r.createdAt) ?? new Date(0).toISOString(),
+          } satisfies AuditEventRow,
+        })),
+        ...configRows.map((r) => {
+          const submitted =
+            r.inputJson && typeof r.inputJson === "object" && "input" in r.inputJson
+              ? (r.inputJson as { input: unknown }).input
+              : r.inputJson;
+          return {
+            createdAt: r.createdAt,
+            id: r.id,
+            row: {
+              id: r.id,
+              entity_type: "configuration",
+              entity_id: r.id,
+              action: "update" as const,
+              actor_user_id: r.actorUserId,
+              actor_membership_id: r.actorMembershipId ?? null,
+              request_id: r.requestId,
+              source: "app",
+              changed_columns: [r.action.replace(/_/g, " ")],
+              before_data: null,
+              after_data: submitted ?? null,
+              created_at: toIsoString(r.createdAt) ?? new Date(0).toISOString(),
+            } satisfies AuditEventRow,
+          };
+        }),
+      ].sort(
+        (a, b) =>
+          b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+      );
+
+      const hasMore = merged.length > limit;
+      const page = merged.slice(0, limit);
+      const items: AuditEventRow[] = page.map((m) => m.row);
+
+      const lastRow = page[page.length - 1];
       const nextCursor =
         hasMore && lastRow ? encodeAuditCursor(lastRow.createdAt, lastRow.id) : null;
 
@@ -29737,7 +29816,8 @@ function computeCandidateMissingInfo(input: {
   if (!input.phone) fields.push("Phone");
   if (!input.location) fields.push("Location");
   if (!input.resumeUrl) fields.push("Résumé");
-  if (!input.linkedinUrl) fields.push("Portfolio");
+  // D-16 — no "Portfolio" line: it checked LinkedIn, is not in the tenant's
+  // candidate-field policy, and flagged every accounting candidate.
   if (input.expectedSalaryInrPaise == null) fields.push("Salary expectation");
   if (input.noticePeriodDays == null) fields.push("Notice period");
   return { count: fields.length, fields };
@@ -31847,6 +31927,20 @@ async function transitionApplicationStage(
       code: "INTERNAL_SERVER_ERROR",
       message: "transition insert returned no row",
     });
+  }
+
+  // D-48 — a rejected or withdrawn candidate's still-scheduled interviews are
+  // cancelled, so nobody starts one and the panel's calendar slot frees up. The
+  // closing email below covers the candidate; no separate cancellation notice.
+  if (targetStage === "recruiter_rejected" || targetStage === "withdrawn") {
+    await db
+      .update(interviews)
+      .set({
+        status: "cancelled",
+        cancelledAt: dsql`COALESCE(${interviews.cancelledAt}, now())`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(interviews.applicationId, applicationId), eq(interviews.status, "scheduled")));
   }
 
   // Enqueue the candidate-facing email — only for stages the candidate

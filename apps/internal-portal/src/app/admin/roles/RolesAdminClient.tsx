@@ -91,7 +91,8 @@ export function RolesAdminClient({ initial }: { initial: ListRolesOutput }) {
         <p className="mt-1 max-w-prose text-sm text-neutral-500">
           A role is a name and a set of permissions over a base role. System roles follow the
           platform defaults and can&apos;t be edited; copy one to start a custom role. Assign roles
-          to people on Users &amp; roles. Changes apply within a minute, without signing out.
+          to people on Users &amp; roles. Changes apply on the member&apos;s next page load, within
+          about a minute, without signing out.
         </p>
       </div>
 

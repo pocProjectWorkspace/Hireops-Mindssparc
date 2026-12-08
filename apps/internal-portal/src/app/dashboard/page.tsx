@@ -29,7 +29,10 @@ export default async function DashboardPage() {
 
   // admin gets the bespoke admin console home (AD-01) — governance tiles + tasks
   // + quick actions. Takes precedence over every other persona branch.
-  const isAdmin = session.roles.includes("admin");
+  // D-64 — each bespoke home is chosen by the CAPABILITY its data needs, not the
+  // base role alone: a custom role based on HR head without the approvals queue
+  // crashed Home. Without it, the generic dashboard is shown.
+  const isAdmin = session.roles.includes("admin") && sessionCan(session, "admin.console");
   const setup = sessionCan(session, "settings.tenant_config")
     ? await caller.getTenantSetup({})
     : null;
@@ -37,27 +40,33 @@ export default async function DashboardPage() {
     setup && setup.starterPack !== null && setup.onboardingStatus !== "completed",
   );
   // hr_head (but not the admin superset) gets the bespoke surface.
-  const isHrHead = session.roles.includes("hr_head") && !session.roles.includes("admin");
+  const isHrHead =
+    session.roles.includes("hr_head") &&
+    !session.roles.includes("admin") &&
+    sessionCan(session, "requisitions.approvals_read");
   // panel_member (but not the admin superset, and not also an hr_head) gets the
   // bespoke panel workboard as home (PANEL-01).
   const isPanel =
     session.roles.includes("panel_member") &&
     !session.roles.includes("admin") &&
-    !session.roles.includes("hr_head");
+    !session.roles.includes("hr_head") &&
+    sessionCan(session, "interviews.panel");
   // hiring_manager (the requirement owner; not admin/hr_head) gets the bespoke
   // requirement-owner dashboard (RO-01).
   const isRequirementOwner =
     session.roles.includes("hiring_manager") &&
     !session.roles.includes("admin") &&
     !session.roles.includes("hr_head") &&
-    !session.roles.includes("panel_member");
+    !session.roles.includes("panel_member") &&
+    sessionCan(session, "requisitions.owner_dashboard");
   // recruiter (not admin/hr_head; and not primarily a requirement owner) gets
   // the bespoke recruiter dashboard (RECR-01).
   const isRecruiter =
     session.roles.includes("recruiter") &&
     !session.roles.includes("admin") &&
     !session.roles.includes("hr_head") &&
-    !isRequirementOwner;
+    !isRequirementOwner &&
+    sessionCan(session, "candidates.recruiter_dashboard");
 
   return (
     <AppShell
@@ -111,7 +120,9 @@ export default async function DashboardPage() {
         <RecruiterDashboard
           initialExtras={await caller.getRecruiterDashboardExtras()}
           initialInterviews={
-            (await caller.listUpcomingInterviews({ status: "scheduled", limit: 5 })).rows
+            sessionCan(session, "interviews.manage")
+              ? (await caller.listUpcomingInterviews({ status: "scheduled", limit: 5 })).rows
+              : []
           }
           kpis={data.kpis}
           displayName={session.email?.split("@")[0] ?? "there"}
