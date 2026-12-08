@@ -492,7 +492,7 @@ function FilterChip({
 // list and row mapping stay here.
 
 const CSV_HEADERS = [
-  "created_at",
+  "created_at_ist",
   "severity",
   "action",
   "entity_type",
@@ -508,7 +508,7 @@ function buildAuditCsv(rows: AuditEventRow[]): string {
   return buildCsv(
     CSV_HEADERS,
     rows.map((r) => [
-      r.created_at,
+      absolute(r.created_at),
       auditEventSeverity(r.action, r.entity_type),
       r.action,
       r.entity_type,
@@ -527,8 +527,19 @@ function humanize(value: string): string {
   return humanizeSentence(value);
 }
 
+// D-60 — shown in India time, labelled, rather than raw UTC.
 function absolute(iso: string): string {
-  return iso.slice(0, 16).replace("T", " ");
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })} IST`;
 }
 
 function relative(iso: string): string {

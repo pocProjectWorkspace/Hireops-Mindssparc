@@ -1,5 +1,7 @@
 "use client";
 
+import { useModuleFilter } from "@/components/TenantModulesProvider";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 import Link from "next/link";
@@ -130,6 +132,10 @@ export function BulkCvUploadButton({
   size?: "sm" | "md";
 }) {
   const [open, setOpen] = useState(false);
+  // D-67 — hidden when the platform owner has switched the module off for this
+  // tenant (the API already refused the upload; the button stayed visible).
+  const moduleOn = useModuleFilter();
+  if (!moduleOn("bulk_cv_upload")) return null;
   return (
     <>
       <Button variant="secondary" size={size} onClick={() => setOpen(true)}>
