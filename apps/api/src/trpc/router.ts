@@ -3932,8 +3932,12 @@ function computeOfferApprovalStatus(
   offerBasePaise: number | null,
   bandMaxPaise: number | null,
   latestApprovalStatus: string | null,
+  verdict: string | null = null,
 ): OfferApprovalStatus {
-  if (offerBasePaise == null || bandMaxPaise == null) return "not_required";
+  // N-16 — before an offer exists, the column follows the comp verdict: an
+  // expectation above the band shows "Approval needed", never "In band".
+  if (offerBasePaise == null) return verdict === "need_approval" ? "required" : "not_required";
+  if (bandMaxPaise == null) return "not_required";
   if (offerBasePaise <= bandMaxPaise) return "not_required";
   if (latestApprovalStatus === "approved") return "approved";
   if (latestApprovalStatus === "pending") return "pending";
@@ -4073,6 +4077,7 @@ async function loadCompDeskAssembled(
       offerBasePaise,
       bandMaxPaise,
       appr?.status ?? null,
+      ruleResult?.verdict ?? null,
     );
 
     const row: CompDeskRow = {
@@ -5881,7 +5886,11 @@ export const appRouter = router({
         for (let i = 0; i < toCreate.length; i += WORKDAY_IMPORT_BATCH_SIZE) {
           const batch = toCreate.slice(i, i + WORKDAY_IMPORT_BATCH_SIZE);
           const clashes = await db
-            .select({ businessUnitId: positions.businessUnitId, title: positions.title })
+            .select({
+              id: positions.id,
+              businessUnitId: positions.businessUnitId,
+              title: positions.title,
+            })
             .from(positions)
             .where(
               and(
@@ -5890,27 +5899,34 @@ export const appRouter = router({
                 inArray(positions.title, [...new Set(batch.map((b) => b.resolved.title))]),
               ),
             );
-          for (const c of clashes) taken.add(clashKey(c.businessUnitId, c.title));
+          // D-28 — an existing active role with the same title + unit gets a NEW
+          // requisition (another Workday JR for that role), not a silent skip.
+          const existingPos = new Map(
+            clashes.map((c) => [clashKey(c.businessUnitId, c.title), c.id] as const),
+          );
 
           for (const { row, resolved } of batch) {
             const jrId = row.jobRequisitionId;
             const title = resolved.title;
             const key = clashKey(resolved.businessUnitId, title);
             if (taken.has(key)) {
+              // Two rows of THIS file for the same title + unit.
               results.push({
                 jobRequisitionId: jrId,
                 title,
                 outcome: "skipped",
                 requisitionId: null,
-                message: `An active position titled "${title}" already exists in that business unit`,
+                message: `Another row in this file already creates "${title}" in that business unit`,
               });
               continue;
             }
             taken.add(key);
+            const reusePositionId = existingPos.get(key);
 
             const created = await insertRequisitionDraftChain(db, {
               tenantId,
               membershipId,
+              ...(reusePositionId ? { existingPositionId: reusePositionId } : {}),
               input: {
                 title,
                 businessUnitId: resolved.businessUnitId,
@@ -7667,6 +7683,57 @@ export const appRouter = router({
         const offerPolicy = await loadOfferPolicy(app.tenantId);
         const expiryDays = input.expiryDays ?? offerPolicy.defaultExpiryDays;
         const expiryAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
+
+        // D-38 — one open draft per application: saving again UPDATES it instead
+        // of stacking new offer rows. A changed amount withdraws any pending or
+        // approved HR-head approval, since that approval was for other numbers.
+        const [openDraft] = await db
+          .select({ id: offers.id, base: offers.baseSalaryInrPaise })
+          .from(offers)
+          .where(
+            and(
+              eq(offers.tenantId, app.tenantId),
+              eq(offers.applicationId, input.applicationId),
+              eq(offers.status, "drafted"),
+            ),
+          )
+          .orderBy(desc(offers.createdAt))
+          .limit(1);
+        if (openDraft) {
+          await db
+            .update(offers)
+            .set({
+              baseSalaryInrPaise: BigInt(input.baseSalaryInrPaise),
+              variableTargetInrPaise:
+                input.variableTargetInrPaise !== undefined
+                  ? BigInt(input.variableTargetInrPaise)
+                  : null,
+              joiningBonusInrPaise:
+                input.joiningBonusInrPaise !== undefined
+                  ? BigInt(input.joiningBonusInrPaise)
+                  : null,
+              joiningDate: input.joiningDate,
+              location: input.location,
+              termsHtml: input.termsHtml ?? null,
+              expiryAt,
+              updatedAt: new Date(),
+            })
+            .where(eq(offers.id, openDraft.id));
+          if (openDraft.base !== BigInt(input.baseSalaryInrPaise)) {
+            await db
+              .update(approvalRequests)
+              .set({ status: "cancelled" })
+              .where(
+                and(
+                  eq(approvalRequests.tenantId, app.tenantId),
+                  eq(approvalRequests.subjectType, "offer"),
+                  eq(approvalRequests.subjectId, openDraft.id),
+                  inArray(approvalRequests.status, ["pending", "approved"]),
+                ),
+              );
+          }
+          return { offerId: openDraft.id };
+        }
 
         const [created] = await db
           .insert(offers)
@@ -22459,6 +22526,7 @@ export const appRouter = router({
           bandMidMajor: row.bandMidPaise / 100,
           bandMaxMajor: row.bandMaxPaise / 100,
           suggestedMajor: row.suggestedPaise / 100,
+          offerMajor: row.offerBaseInrPaise != null ? row.offerBaseInrPaise / 100 : null,
           currency,
           benchmark: matched
             ? {
@@ -22587,6 +22655,60 @@ export const appRouter = router({
         const offerPolicy = await loadOfferPolicy(app.tenantId);
         const expiryDays = input.expiryDays ?? offerPolicy.defaultExpiryDays;
         const expiryAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
+        // D-38 / D-36 — one open draft per application: saving from the comp desk
+        // updates it (amounts, terms) instead of creating another offer row. A
+        // changed base withdraws any HR-head approval given for the old number.
+        const [openDraft] = await db
+          .select({ id: offers.id, base: offers.baseSalaryInrPaise })
+          .from(offers)
+          .where(
+            and(
+              eq(offers.tenantId, app.tenantId),
+              eq(offers.applicationId, input.applicationId),
+              eq(offers.status, "drafted"),
+            ),
+          )
+          .orderBy(desc(offers.createdAt))
+          .limit(1);
+        if (openDraft) {
+          await db
+            .update(offers)
+            .set({
+              baseSalaryInrPaise: BigInt(input.baseSalaryInrPaise),
+              variableTargetInrPaise:
+                input.variableTargetInrPaise !== undefined
+                  ? BigInt(input.variableTargetInrPaise)
+                  : null,
+              joiningBonusInrPaise:
+                input.joiningBonusInrPaise !== undefined
+                  ? BigInt(input.joiningBonusInrPaise)
+                  : null,
+              joiningDate: input.joiningDate,
+              location: input.location,
+              termsHtml: input.termsHtml ?? null,
+              expiryAt,
+              contractType: input.contractType,
+              probationMonths: input.probationMonths ?? offerPolicy.defaultProbationMonths,
+              benefits: input.benefits,
+              updatedAt: new Date(),
+            })
+            .where(eq(offers.id, openDraft.id));
+          if (openDraft.base !== BigInt(input.baseSalaryInrPaise)) {
+            await db
+              .update(approvalRequests)
+              .set({ status: "cancelled" })
+              .where(
+                and(
+                  eq(approvalRequests.tenantId, app.tenantId),
+                  eq(approvalRequests.subjectType, "offer"),
+                  eq(approvalRequests.subjectId, openDraft.id),
+                  inArray(approvalRequests.status, ["pending", "approved"]),
+                ),
+              );
+          }
+          return { offerId: openDraft.id, needsApproval };
+        }
+
         const [created] = await db
           .insert(offers)
           .values({
@@ -31919,6 +32041,9 @@ async function insertRequisitionDraftChain(
     primaryRecruiterId?: string;
     transitionReason?: string;
     transitionMetadata?: Record<string, unknown>;
+    /** D-28 — open a new requisition on this existing position (a second
+     *  Workday JR for the same role) instead of creating a position. */
+    existingPositionId?: string;
   },
 ): Promise<{ requisitionId: string; positionId: string; jdVersionId: string }> {
   const { tenantId, membershipId, input } = opts;
@@ -32038,47 +32163,56 @@ async function insertRequisitionDraftChain(
   // the same BU (partial unique) — surface a clean 400 rather than a
   // raw 23505 so the hiring manager can pick a more specific title.
   let positionId: string;
-  try {
-    const [pos] = await db
-      .insert(positions)
-      .values({
-        tenantId,
-        businessUnitId,
-        title: input.title.trim(),
-        level: input.seniority ?? arch.jobLevelLabel ?? null,
-        jobFunction: arch.jobFunctionLabel,
-        locationType: input.locationType,
-        primaryLocation: input.primaryLocation ?? arch.locationName ?? null,
-        locationId: arch.locationId,
-        jobProfileId: arch.jobProfileId,
-        jobFunctionId: arch.jobFunctionId,
-        jobLevelId: arch.jobLevelId,
-        // BUG-6 — keep the wizard's employment type for JD generation.
-        employmentType: input.employmentType?.trim() || null,
-        compBandMin: compBandMin !== undefined ? String(compBandMin) : null,
-        compBandMax: compBandMax !== undefined ? String(compBandMax) : null,
-        compCurrency: compCurrency ?? null,
-        compBandId,
-        hiringManagerId,
-        createdBy: membershipId,
-      })
-      .returning({ id: positions.id });
-    if (!pos) {
-      throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "position insert returned no row",
-      });
+  let jdVersionNumber = 1;
+  if (opts.existingPositionId) {
+    positionId = opts.existingPositionId;
+    const [v] = await db
+      .select({ n: dsql<number>`coalesce(max(${jdVersions.versionNumber}), 0)::int` })
+      .from(jdVersions)
+      .where(eq(jdVersions.positionId, positionId));
+    jdVersionNumber = (v?.n ?? 0) + 1;
+  } else
+    try {
+      const [pos] = await db
+        .insert(positions)
+        .values({
+          tenantId,
+          businessUnitId,
+          title: input.title.trim(),
+          level: input.seniority ?? arch.jobLevelLabel ?? null,
+          jobFunction: arch.jobFunctionLabel,
+          locationType: input.locationType,
+          primaryLocation: input.primaryLocation ?? arch.locationName ?? null,
+          locationId: arch.locationId,
+          jobProfileId: arch.jobProfileId,
+          jobFunctionId: arch.jobFunctionId,
+          jobLevelId: arch.jobLevelId,
+          // BUG-6 — keep the wizard's employment type for JD generation.
+          employmentType: input.employmentType?.trim() || null,
+          compBandMin: compBandMin !== undefined ? String(compBandMin) : null,
+          compBandMax: compBandMax !== undefined ? String(compBandMax) : null,
+          compCurrency: compCurrency ?? null,
+          compBandId,
+          hiringManagerId,
+          createdBy: membershipId,
+        })
+        .returning({ id: positions.id });
+      if (!pos) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "position insert returned no row",
+        });
+      }
+      positionId = pos.id;
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `An active position titled "${input.title.trim()}" already exists in ${departmentLabel}. Pick a more specific title.`,
+        });
+      }
+      throw err;
     }
-    positionId = pos.id;
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `An active position titled "${input.title.trim()}" already exists in ${departmentLabel}. Pick a more specific title.`,
-      });
-    }
-    throw err;
-  }
 
   // Draft JD version — placeholder body; the JD step fills it. jd_text
   // is NOT NULL, so seed a sentinel we can detect as "not yet drafted".
@@ -32087,7 +32221,7 @@ async function insertRequisitionDraftChain(
     .values({
       tenantId,
       positionId,
-      versionNumber: 1,
+      versionNumber: jdVersionNumber,
       status: "draft",
       jdText: JD_DRAFT_PLACEHOLDER,
       summary: null,

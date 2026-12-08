@@ -121,6 +121,15 @@ export function OfferSection({ applicationId }: OfferSectionProps) {
             <p className="text-xs text-neutral-600">
               Joining {offer.joiningDate} · Expires {offer.expiryAt.slice(0, 10)}
             </p>
+            {offer.status === "drafted" &&
+            extend.error &&
+            extend.variables?.offerId === offer.id ? (
+              // D-38 — the server explains why it can't extend (e.g. above band:
+              // needs HR-head approval); show it instead of doing nothing.
+              <p className="mt-2 rounded-md bg-status-warning-50 px-2 py-1.5 text-xs text-status-warning-800">
+                {extend.error.message}
+              </p>
+            ) : null}
             {offer.status === "drafted" ? (
               <div className="mt-3 flex gap-2">
                 <Button

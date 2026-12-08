@@ -91,6 +91,7 @@ export type PortalNavKey =
   | "requisitions"
   | "skill-weighting"
   | "requisition-approvals"
+  | "offer-approvals"
   | "approval-tracker"
   | "jd-library"
   | "panel-setup"
@@ -327,6 +328,14 @@ export const MAIN_NAV: NavItem[] = [
     href: "/requisition-approvals",
     icon: <IconReqApprovals />,
     caps: ["requisitions.approvals_read"],
+  },
+  {
+    // D-35 — the HR head's queue for above-band offers.
+    key: "offer-approvals",
+    label: "Offer approvals",
+    href: "/offer-approvals",
+    icon: <IconReqApprovals />,
+    caps: ["offers.approve"],
   },
   // RO-03: the hiring-manager persona surfaces. hiring_manager + admin only,
   // matching the HM_INSIGHTS_ROLES API gate; every read is scoped to the
@@ -922,6 +931,7 @@ export const MAIN_NAV_SECTIONS: NavSection[] = [
       "approval-tracker",
       "skill-weighting",
       "requisition-approvals",
+      "offer-approvals",
       "jd-library",
       "panel-setup",
       "insights",

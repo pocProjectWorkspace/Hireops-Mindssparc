@@ -56,6 +56,8 @@ export interface BuildCompRationalePromptInput {
   bandMidMajor: number;
   bandMaxMajor: number;
   suggestedMajor: number;
+  /** D-34 — the offer actually drafted, if any; the rationale must speak to it. */
+  offerMajor?: number | null;
   currency: string;
   /** null → honest "no benchmark" mode. */
   benchmark: CompRationaleBenchmarkInput | null;
@@ -108,6 +110,15 @@ export function buildCompRationalePrompt(
     `- Candidate expected salary: ${fmt(input.expectedMajor, c)} per year`,
     `- Role comp band: ${fmt(input.bandMinMajor, c)} (min) · ${fmt(input.bandMidMajor, c)} (mid) · ${fmt(input.bandMaxMajor, c)} (max) per year`,
     `- Suggested offer (from the rule engine): ${fmt(input.suggestedMajor, c)} per year`,
+    ...(input.offerMajor != null
+      ? [
+          `- Offer actually drafted: ${fmt(input.offerMajor, c)} per year (${
+            input.offerMajor > input.bandMaxMajor
+              ? `${Math.round(((input.offerMajor - input.bandMaxMajor) / input.bandMaxMajor) * 1000) / 10}% ABOVE the band max: it needs HR-head approval, say so plainly`
+              : "within the band"
+          })`,
+        ]
+      : []),
     `- Interview signal: ${input.interviewSignal.length > 0 ? input.interviewSignal.join(", ") : "(no interview feedback on record)"}`,
   ];
 
