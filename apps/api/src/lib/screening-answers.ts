@@ -111,6 +111,27 @@ export function parsedCvNoticeDays(parsedCv: unknown): number | null {
   return null;
 }
 
+/**
+ * N-05 — the parsed CV's current location: the current role's location
+ * ("Hubballi, Karnataka") when stated, else the personal city (+ country).
+ */
+export function parsedCvLocation(parsedCv: unknown): string | null {
+  if (!parsedCv || typeof parsedCv !== "object") return null;
+  const p = parsedCv as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.trim().length > 0 ? v.trim() : null);
+  const role = p.current_role;
+  const roleLoc =
+    role && typeof role === "object" ? str((role as Record<string, unknown>).location) : null;
+  if (roleLoc) return roleLoc;
+  const personal = p.personal;
+  if (personal && typeof personal === "object") {
+    const pr = personal as Record<string, unknown>;
+    const city = str(pr.location_city);
+    if (city) return city;
+  }
+  return null;
+}
+
 function cleanLocation(v: string | null | undefined): string | null | undefined {
   if (v === undefined) return undefined;
   if (v === null) return null;
@@ -163,17 +184,20 @@ export function resolveScreeningAnswersForInsert(args: {
   const s = args.supplied ?? {};
   const cvNotice = parsedCvNoticeDays(args.parsedCv);
   const notice = s.noticePeriodDays ?? cvNotice;
+  // N-05 — current location is pre-filled from the CV like notice is.
+  const cvLocation = parsedCvLocation(args.parsedCv);
+  const location = cleanLocation(s.currentLocation) ?? cvLocation;
   const suppliedAny = hasAnySupplied(args.supplied);
   const source: ScreeningAnswersSource | null = suppliedAny
     ? args.source
-    : cvNotice != null
+    : cvNotice != null || cvLocation != null
       ? "parsed_cv"
       : null;
   return {
     noticePeriodDays: notice ?? null,
     currentSalaryInrPaise: toBigintOrNull(s.currentSalaryInrPaise) ?? null,
     expectedSalaryInrPaise: toBigintOrNull(s.expectedSalaryInrPaise) ?? null,
-    currentLocation: cleanLocation(s.currentLocation) ?? null,
+    currentLocation: location ?? null,
     screeningAnswersSource: source,
     screeningAnswersUpdatedAt: source ? (args.now ?? new Date()) : null,
   };
@@ -227,7 +251,7 @@ export function presentScreeningAnswers(
       compVisible && stored.expectedSalaryInrPaise != null
         ? Number(stored.expectedSalaryInrPaise)
         : null,
-    currentLocation: stored.currentLocation,
+    currentLocation: stored.currentLocation ?? parsedCvLocation(parsedCv),
     source:
       stored.screeningAnswersSource && SOURCES.has(stored.screeningAnswersSource)
         ? (stored.screeningAnswersSource as ScreeningAnswersSource)

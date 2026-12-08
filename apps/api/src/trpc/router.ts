@@ -4391,9 +4391,10 @@ async function loadRecruiterBriefContext(
     .where(eq(jdSkills.jdVersionId, row.jdVersionId));
 
   const parsed = narrowParsedResume(row.parsedSkills);
-  const parsedSkillNames = asStringArray(parsed.skills);
+  // D-40 — every parser shape (incl. { skills: { technical, domain } }).
+  const candidateSkillNames = parsedSkillNames(row.parsedSkills);
   const match = computeSkillsMatch(
-    parsedSkillNames,
+    candidateSkillNames,
     jdSkillRows.map((s) => ({
       skillName: s.skillName,
       weight: Number(s.weight),
@@ -9605,7 +9606,9 @@ export const appRouter = router({
           competencyFocus,
           jdText: iv.jdText,
           skills: jdSkillRows.map((s) => ({ skillName: s.skillName, isRequired: s.isRequired })),
-          parsedResumeSkills: Array.isArray(iv.parsedSkills) ? (iv.parsedSkills as string[]) : [],
+          // D-40 — parsed_skills is the parser's object, not an array; the prep
+          // was told 'no parsed resume skills' for every candidate.
+          parsedResumeSkills: parsedSkillNames(iv.parsedSkills),
           yearsOfExperience: iv.yearsOfExperience != null ? Number(iv.yearsOfExperience) : null,
           priorRounds: priorRounds.map((p) => ({
             roundNumber: p.roundNumber,
@@ -26001,7 +26004,7 @@ export const appRouter = router({
           stageLabel: STAGE_LABELS[row.currentStage] ?? row.currentStage.replace(/_/g, " "),
           jdText: row.jdText,
           skills: jdSkills,
-          parsedResumeSkills: asStringArray(parsed.skills),
+          parsedResumeSkills: parsedSkillNames(row.parsedSkills),
           yearsOfExperience: row.yearsOfExperience,
           resumeHighlights: [...highlights.keyProjects, ...highlights.achievements],
           coveragePct: skillsMatch.coveragePct,
