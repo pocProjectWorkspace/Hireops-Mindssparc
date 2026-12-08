@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { trpc, handleTRPCError } from "@/lib/trpc-client";
 import { Button } from "@/components/ui";
 import {
@@ -49,7 +49,8 @@ export function OfferComposerPanel({
   const [variableInr, setVariableInr] = useState("");
   const [bonusInr, setBonusInr] = useState("");
   const [joiningDate, setJoiningDate] = useState("");
-  const [location, setLocation] = useState("Bengaluru (Hybrid)");
+  // No hardcoded city (it showed "Bengaluru (Hybrid)" for Hyderabad roles); a saved draft fills it below.
+  const [location, setLocation] = useState("");
   const [contractType, setContractType] = useState<ContractType>("full_time");
   // C2-F7 / PP13 — the tenant's offer defaults pre-fill these; null = the
   // recruiter has not touched the field, so the server applies the policy.
@@ -62,6 +63,35 @@ export function OfferComposerPanel({
   const [termsHtml, setTermsHtml] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // D-36 — reopening the composer for a candidate who already has a draft loads
+  // that draft (amount, location, joining date, terms) instead of a blank form;
+  // saving then updates it rather than creating a second offer.
+  const existing = trpc.listOffersByApplication.useQuery({ applicationId });
+  const openDraft = existing.data?.rows.find((o) => o.status === "drafted") ?? null;
+  const loadedFrom = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openDraft || loadedFrom.current === openDraft.id) return;
+    loadedFrom.current = openDraft.id;
+    setBaseInr(String(Math.round(Number(openDraft.baseSalaryInrPaise) / 100)));
+    setVariableInr(
+      openDraft.variableTargetInrPaise != null
+        ? String(Math.round(Number(openDraft.variableTargetInrPaise) / 100))
+        : "",
+    );
+    setBonusInr(
+      openDraft.joiningBonusInrPaise != null
+        ? String(Math.round(Number(openDraft.joiningBonusInrPaise) / 100))
+        : "",
+    );
+    setJoiningDate(openDraft.joiningDate ?? "");
+    if (openDraft.location) setLocation(openDraft.location);
+    if (openDraft.contractType) setContractType(openDraft.contractType as ContractType);
+    if (openDraft.probationMonths != null) setProbationMonths(openDraft.probationMonths);
+    if (Array.isArray(openDraft.benefits)) setBenefits(openDraft.benefits as BenefitKey[]);
+    setTermsHtml(openDraft.termsHtml ?? "");
+    setNotice("Editing the draft offer already on file. Saving updates it.");
+  }, [openDraft]);
 
   const baseInrInt = parseInt(baseInr, 10);
   const canSubmit =
