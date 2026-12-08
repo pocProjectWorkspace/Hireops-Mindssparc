@@ -44,7 +44,7 @@ export type InterviewCardData = Pick<
   | "durationMinutes"
   | "meetingUrl"
   | "candidateConfirmedAt"
-> & { myFeedbackState?: FeedbackState };
+> & { myFeedbackState?: FeedbackState; needsRescheduleReason?: string | null };
 
 export interface InterviewCardProps {
   interview: InterviewCardData;
@@ -133,6 +133,12 @@ export function InterviewCard({
         <Badge tone={statusTone(iv.status)}>{humanizeSentence(iv.status)}</Badge>
       </div>
 
+      {iv.needsRescheduleReason ? (
+        <p className="text-xs font-medium text-status-warning-800">
+          Needs rescheduling: {iv.needsRescheduleReason}. New times have been offered to the
+          candidate.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500">
         <span className="font-medium text-neutral-700">
           Round {iv.roundNumber}: {iv.roundName}

@@ -844,6 +844,18 @@ export const updateRequisitionDraftInputSchema = z.object({
   diverseSlateRequired: z.boolean().optional(),
   diverseSlateMin: z.number().int().min(1).max(DIVERSE_SLATE_MIN_MAX).nullable().optional(),
 });
+// D-22 / D-39 — screening rules on a LIVE requisition (not only while drafting):
+// knockouts (replace-set) and the diverse-slate requirement.
+export const updateRequisitionScreeningRulesInputSchema = z.object({
+  requisitionId: z.string().uuid(),
+  knockouts: z.array(requisitionKnockoutInputSchema).max(30).optional(),
+  diverseSlateRequired: z.boolean().optional(),
+  diverseSlateMin: z.number().int().min(1).max(DIVERSE_SLATE_MIN_MAX).nullable().optional(),
+});
+export const updateRequisitionScreeningRulesOutputSchema = z.object({
+  ok: z.literal(true),
+  knockoutCount: z.number().int(),
+});
 export const updateRequisitionDraftOutputSchema = z.object({
   ok: z.literal(true),
   skillCount: z.number().int(),
@@ -3575,6 +3587,8 @@ export const interviewRowSchema = z.object({
   candidateName: z.string().nullable(),
   positionTitle: z.string(),
   panel: z.array(interviewPanelistViewSchema),
+  /** D-42 — set when a panellist can't attend the booked time. */
+  needsRescheduleReason: z.string().nullable().optional(),
   createdAt: z.string(),
   /** A13 honest slice (RECR-01): when the candidate interview-invitation
    * notification (with the generated .ics attachment) was enqueued for this

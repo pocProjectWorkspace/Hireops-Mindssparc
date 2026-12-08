@@ -263,6 +263,8 @@ import {
   generateJdDraftInputSchema,
   generateJdDraftOutputSchema,
   updateRequisitionDraftInputSchema,
+  updateRequisitionScreeningRulesInputSchema,
+  updateRequisitionScreeningRulesOutputSchema,
   updateRequisitionDraftOutputSchema,
   submitRequisitionForApprovalInputSchema,
   submitRequisitionForApprovalOutputSchema,
@@ -6132,6 +6134,93 @@ export const appRouter = router({
    * delete-all-then-insert. Omitted fields are untouched. Rejects non-draft
    * requisitions (edit-after-submit is out of scope). hiring_manager + admin.
    */
+  updateRequisitionScreeningRules: protectedProcedure
+    .input(updateRequisitionScreeningRulesInputSchema)
+    .output(updateRequisitionScreeningRulesOutputSchema)
+    .mutation(async ({ ctx, input }) => {
+      return withAudit("update_requisition_screening_rules", ctx, input, async () => {
+        requireCapability(
+          ctx,
+          "requisitions.post",
+          "Editing screening rules requires the recruiter, hiring manager or admin role",
+        );
+        const population = await requirePopulation(
+          ctx,
+          "requisitions.read",
+          "You can't see this requisition",
+        );
+        const db = requireDb(ctx);
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        const tenantId = ctx.tenantId;
+        const [req] = await db
+          .select({ id: requisitions.id, status: requisitions.status })
+          .from(requisitions)
+          .innerJoin(
+            positions,
+            and(
+              eq(requisitions.tenantId, positions.tenantId),
+              eq(requisitions.positionId, positions.id),
+            ),
+          )
+          .where(
+            and(
+              eq(requisitions.tenantId, tenantId),
+              eq(requisitions.id, input.requisitionId),
+              requisitionPopulationWhere(population),
+            ),
+          )
+          .limit(1);
+        if (!req) throw new TRPCError({ code: "NOT_FOUND", message: "Requisition not found" });
+        if (["cancelled", "closed", "filled"].includes(req.status)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Screening rules can't be changed on a closed requisition",
+          });
+        }
+
+        if (input.diverseSlateRequired !== undefined || input.diverseSlateMin !== undefined) {
+          const set: { diverseSlateRequired?: boolean; diverseSlateMin?: number | null } = {};
+          if (input.diverseSlateRequired !== undefined) {
+            set.diverseSlateRequired = input.diverseSlateRequired;
+          }
+          if (input.diverseSlateMin !== undefined) set.diverseSlateMin = input.diverseSlateMin;
+          await db
+            .update(requisitions)
+            .set(set)
+            .where(and(eq(requisitions.tenantId, tenantId), eq(requisitions.id, req.id)));
+        }
+
+        let knockoutCount = 0;
+        if (input.knockouts) {
+          await db
+            .delete(requisitionKnockouts)
+            .where(
+              and(
+                eq(requisitionKnockouts.tenantId, tenantId),
+                eq(requisitionKnockouts.requisitionId, req.id),
+              ),
+            );
+          if (input.knockouts.length > 0) {
+            await db.insert(requisitionKnockouts).values(
+              input.knockouts.map((k, i) => ({
+                tenantId,
+                requisitionId: req.id,
+                questionText: k.questionText.trim(),
+                type: k.type,
+                thresholdValue: buildKnockoutThreshold(k),
+                source: knockoutFieldDef(k.fieldPath)?.source ?? k.source,
+                orderIndex: i,
+              })),
+            );
+          }
+          knockoutCount = input.knockouts.length;
+        }
+        return { ok: true as const, knockoutCount };
+      });
+    }),
+
   updateRequisitionDraft: protectedProcedure
     .input(updateRequisitionDraftInputSchema)
     .output(updateRequisitionDraftOutputSchema)
@@ -33749,8 +33838,54 @@ async function selectInterviewRows(
     db,
     rows.map((r) => r.id),
   );
+  // D-42 — a panellist who can't attend (or is out of office) at a booked time
+  // flags the interview itself as needing rescheduling, on every list, not
+  // only in the candidate drawer.
+  const upcomingIds = rows
+    .filter(
+      (r) =>
+        r.status === "scheduled" &&
+        r.scheduledStart &&
+        new Date(r.scheduledStart).getTime() > Date.now(),
+    )
+    .map((r) => r.id);
+  const needsReschedule = new Map<string, string>();
+  if (upcomingIds.length > 0) {
+    const exRes = await db.execute(dsql`
+      SELECT i.id::text AS interview_id, e.kind::text AS kind, e.reason AS reason
+      FROM public.interviews i
+      JOIN public.interview_panelists ip ON ip.tenant_id = i.tenant_id AND ip.interview_id = i.id
+      JOIN public.panelist_availability_exceptions e
+        ON e.tenant_id = i.tenant_id AND e.membership_id = ip.membership_id
+       AND e.starts_at < COALESCE(i.scheduled_end, i.scheduled_start + make_interval(mins => i.duration_minutes))
+       AND e.ends_at > i.scheduled_start
+      WHERE i.id IN (${dsql.join(
+        upcomingIds.map((id) => dsql`${id}::uuid`),
+        dsql`, `,
+      )})
+    `);
+    const exRows =
+      (
+        exRes as unknown as {
+          rows?: { interview_id: string; kind: string; reason: string | null }[];
+        }
+      ).rows ??
+      (exRes as unknown as { interview_id: string; kind: string; reason: string | null }[]);
+    for (const e of exRows) {
+      const label =
+        e.kind === "cannot_attend"
+          ? "A panellist can't attend"
+          : e.kind === "out_of_office"
+            ? "A panellist is out of office"
+            : "A panellist is blocked";
+      const text = e.reason ? `${label} (${e.reason})` : label;
+      const prev = needsReschedule.get(e.interview_id);
+      needsReschedule.set(e.interview_id, prev ? `${prev}; ${text}` : text);
+    }
+  }
   return rows.map((r) => ({
     id: r.id,
+    needsRescheduleReason: needsReschedule.get(r.id) ?? null,
     applicationId: r.applicationId,
     candidateId: r.candidateId,
     requisitionId: r.requisitionId,

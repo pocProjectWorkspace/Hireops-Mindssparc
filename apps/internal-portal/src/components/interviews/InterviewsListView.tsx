@@ -177,6 +177,11 @@ function InterviewCardRow({
 
         <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
           <div className="text-xs tabular-nums text-neutral-600">{fmtWhen(iv.scheduledStart)}</div>
+          {iv.needsRescheduleReason ? (
+            <div className="max-w-[16rem] text-right text-xs font-medium text-status-warning-800">
+              Needs rescheduling: {iv.needsRescheduleReason}
+            </div>
+          ) : null}
           {iv.panel.length > 0 ? (
             <div className="max-w-[16rem] truncate text-xs text-neutral-500">
               {iv.panel.map((p) => p.name ?? "member").join(", ")}
