@@ -45,6 +45,8 @@ export type RequisitionSkillChip = z.infer<typeof requisitionSkillChipSchema>;
 
 export const requirementOwnerReqRowSchema = z.object({
   id: z.string().uuid(),
+  /** D-12 — a short, distinct display reference (REQ-XXXXXX from a hash of the id). */
+  displayRef: z.string().optional(),
   title: z.string().nullable(),
   department: z.string().nullable(),
   status: z.string(),

@@ -3466,6 +3466,7 @@ function facetToOwnerRow(f: RoReqFacet, benchmarks: TenantBenchmark[]): Requirem
     .slice(0, 4);
   return {
     id: f.id,
+    displayRef: `REQ-${createHash("md5").update(f.id).digest("hex").slice(0, 6).toUpperCase()}`,
     title: f.title,
     department: f.department,
     status: f.status,
@@ -4413,7 +4414,7 @@ async function loadRecruiterBriefContext(
       candidateId: row.candidateId,
       candidateName: row.candidateName,
       // A short candidate reference — first 8 of the id, upper (stable, opaque).
-      candidateRef: `RC-${row.candidateId.slice(0, 6).toUpperCase()}`,
+      candidateRef: `R${recruiterRefCode(row.candidateId)}`,
       candidateEmail: row.candidateEmail,
       source: row.source,
       currentStage: row.currentStage as ApplicationStage,
@@ -26143,7 +26144,7 @@ export const appRouter = router({
             applicationCurrentLocation: a.currentLocation,
           });
           const verdicts = computeMissingInfo(presence, effectiveFields);
-          const candidateRef = `RC-${a.candidateId.slice(0, 6).toUpperCase()}`;
+          const candidateRef = `R${recruiterRefCode(a.candidateId)}`;
 
           // Union: currently-missing fields (pending unless a row upgrades them)
           // + any existing request rows (persist through received/verified).
@@ -29754,10 +29755,12 @@ function createIrisCaller(ctx: HonoTRPCContext): IrisCaller {
 // (shared by the RECR-02 candidates/shortlist and RECR-03 brief/missing-info
 // procedures — merge-dedup of two identical declarations).
 
-/** Short, stable, human-readable candidate code from the uuid — a DISPLAY id
- * (first 6 hex of the real id), not fabricated data. */
+/** Short, stable, human-readable candidate code — a DISPLAY id derived from
+ * the real id. D-12: the first 6 hex of the uuid itself made every seeded /
+ * imported candidate "C-000000"; the first 6 hex of md5(id) are distinct. Must
+ * equal refCodeSql in lib/candidate-list-filters.ts. */
 function recruiterRefCode(candidateId: string): string {
-  return `C-${candidateId.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+  return `C-${createHash("md5").update(candidateId).digest("hex").slice(0, 6).toUpperCase()}`;
 }
 
 interface NarrowedParsedSkills {

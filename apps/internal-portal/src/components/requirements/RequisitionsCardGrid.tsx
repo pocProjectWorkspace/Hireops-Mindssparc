@@ -193,7 +193,9 @@ export function RequisitionsCardGrid({
                     <AiAssistedPill row={provenance.get(r.id)} />
                   </p>
                   <p className="mt-0.5 truncate text-xs text-neutral-500">
-                    {[r.department ?? null, `REQ-${r.id.slice(0, 6)}`].filter(Boolean).join(" · ")}
+                    {[r.department ?? null, r.displayRef ?? `REQ-${r.id.slice(0, 6)}`]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
