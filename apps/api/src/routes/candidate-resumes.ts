@@ -19,6 +19,7 @@ import { Hono } from "hono";
 import { and, eq } from "drizzle-orm";
 import { candidates, recordPiiAccess } from "@hireops/db";
 import type { TenantContextVars } from "../middleware/tenant-context";
+import { docxToHtml } from "@hireops/ai-client";
 import { getStorageClient, StorageError, StorageNotFoundError } from "../lib/storage";
 
 export const candidateResumeRoutes = new Hono<{ Variables: TenantContextVars }>();
@@ -91,6 +92,22 @@ candidateResumeRoutes.get("/:candidateId", async (c) => {
   const ext = baseName.split(".").pop()?.toLowerCase() ?? "";
   const contentType = object.contentType ?? EXT_CONTENT_TYPE[ext] ?? "application/octet-stream";
   const fileName = baseName.replace(/^[0-9a-f-]{36}-/i, "").replace(/["\\]/g, "_");
+
+  // Word CVs can't be previewed by a browser; ?view=html returns the document
+  // as HTML for the viewer's sandboxed frame. The original file is still
+  // available without the flag (Download).
+  if (c.req.query("view") === "html") {
+    const isDocx = contentType.includes("wordprocessingml") || ext === "docx";
+    if (!isDocx) return c.json({ error: "not_a_word_document" }, 415);
+    try {
+      const html = await docxToHtml(object.buffer);
+      return c.json({ html, fileName }, 200, { "Cache-Control": "private, no-store" });
+    } catch (err) {
+      c.var.log.warn({ err, candidateId }, "candidate resume docx→html failed");
+      return c.json({ error: "conversion_failed" }, 422);
+    }
+  }
+
   return c.body(new Uint8Array(object.buffer), 200, {
     "Content-Type": contentType,
     "Content-Disposition": `inline; filename="${fileName}"`,

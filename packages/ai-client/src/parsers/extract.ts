@@ -134,3 +134,15 @@ async function runTesseractOcr(buffer: Buffer): Promise<string> {
     await worker.terminate();
   }
 }
+
+/**
+ * A .docx CV as display HTML (headings, lists, tables, bold) for the in-app CV
+ * viewer — browsers can't preview Word files. Callers must render the result
+ * in a sandboxed frame (no scripts): mammoth emits plain semantic markup, but
+ * the document's own links are carried through.
+ */
+export async function docxToHtml(buffer: Buffer): Promise<string> {
+  const mammoth = await import("mammoth");
+  const result = await mammoth.convertToHtml({ buffer });
+  return result.value;
+}
