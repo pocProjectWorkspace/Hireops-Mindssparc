@@ -123,6 +123,9 @@ export async function listJoiningWatchlist(
     WHERE a.tenant_id = ${tenantId}
       AND a.current_stage = 'offer_accepted'
       AND (oc.status IS NULL OR oc.status = 'pre_boarding')
+      -- N-18 — a joining date more than 30 days gone is no longer a pre-joining
+      -- risk to watch (it is a joined / no-show question for onboarding).
+      AND o.joining_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 30
       ${scope}
     ORDER BY o.joining_date ASC
     LIMIT 500
