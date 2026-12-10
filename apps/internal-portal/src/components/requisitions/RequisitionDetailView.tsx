@@ -236,6 +236,18 @@ export function RequisitionDetailView({
           </div>
           {canUploadCvs && (r.status === "approved" || r.status === "posted") ? (
             <BulkCvUploadButton requisitionId={requisitionId} roleTitle={r.title} />
+          ) : canUploadCvs && (r.status === "draft" || r.status === "pending_approval") ? (
+            // The button used to vanish on a draft, which read as "upload is broken".
+            <div className="max-w-[16rem] text-right">
+              <Button variant="secondary" disabled>
+                Upload CVs
+              </Button>
+              <p className="mt-1 text-xs text-neutral-500">
+                {r.status === "draft"
+                  ? "CVs can be added once this requisition is submitted, approved and posted."
+                  : "CVs can be added once this requisition is approved and posted."}
+              </p>
+            </div>
           ) : null}
           {canWrite && r.isDraft ? (
             <div className="flex flex-wrap gap-2">

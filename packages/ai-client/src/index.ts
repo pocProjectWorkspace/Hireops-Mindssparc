@@ -108,7 +108,7 @@ export type {
 // Resume parser (AI-02).
 export { parseResume, parseResumeFromText } from "./parsers/resume";
 export type { ParseResumeOpts, ParseFromBufferOpts } from "./parsers/resume";
-export { extractText, ExtractionError } from "./parsers/extract";
+export { extractText, ExtractionError, docxToHtml } from "./parsers/extract";
 export type { ExtractTextOpts, ExtractTextResult } from "./parsers/extract";
 export {
   PARSER_VERSION,

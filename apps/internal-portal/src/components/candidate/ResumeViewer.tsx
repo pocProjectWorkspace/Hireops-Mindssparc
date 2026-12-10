@@ -29,7 +29,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "ready"; url: string; isPdf: boolean; fileName: string }
+  | { kind: "ready"; url: string; isPdf: boolean; fileName: string; html: string | null }
   | { kind: "missing" }
   | { kind: "error" };
 
@@ -64,14 +64,21 @@ export function ResumeViewer({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
         url = URL.createObjectURL(blob);
-        if (!cancelled) {
-          setState({
-            kind: "ready",
-            url,
-            isPdf: blob.type === "application/pdf",
-            fileName: fileNameFrom(res.headers.get("content-disposition"), "cv"),
-          });
+        const fileName = fileNameFrom(res.headers.get("content-disposition"), "cv");
+        const isPdf = blob.type === "application/pdf";
+        // Word CVs: ask the API for an HTML rendering to show in the viewer.
+        let html: string | null = null;
+        if (!isPdf && (blob.type.includes("wordprocessingml") || /\.docx$/i.test(fileName))) {
+          try {
+            const h = await fetch(`${API_BASE}/api/candidate-resumes/${candidateId}?view=html`, {
+              headers: await authHeaders(),
+            });
+            if (h.ok) html = ((await h.json()) as { html?: string }).html ?? null;
+          } catch {
+            html = null;
+          }
         }
+        if (!cancelled) setState({ kind: "ready", url, isPdf, fileName, html });
       } catch {
         if (!cancelled) setState({ kind: "error" });
       }
@@ -147,10 +154,18 @@ export function ResumeViewer({
               src={state.url}
               className="h-full min-h-[70vh] w-full border-0"
             />
+          ) : state.html ? (
+            // Sandboxed (no scripts, no same-origin): the document's markup only.
+            <iframe
+              title={`CV — ${candidateName}`}
+              sandbox=""
+              srcDoc={`<!doctype html><meta charset="utf-8"><style>body{font:14px/1.55 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1f2933;max-width:780px;margin:28px auto;padding:0 28px}h1,h2,h3{line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #d9dee3;padding:4px 8px;vertical-align:top}img{max-width:100%}</style>${state.html}`}
+              className="h-full min-h-[70vh] w-full border-0 bg-white"
+            />
           ) : (
             <p className="p-6 text-sm text-neutral-600">
-              This CV is a Word document, which browsers can&apos;t preview. Use Download to open
-              it.
+              This CV couldn&apos;t be shown here (older .doc files can&apos;t be previewed). Use
+              Download to open it.
             </p>
           )}
         </div>
