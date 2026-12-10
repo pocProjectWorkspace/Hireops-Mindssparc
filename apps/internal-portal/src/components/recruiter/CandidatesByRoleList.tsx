@@ -425,16 +425,19 @@ export function CandidatesByRoleList({
   initial,
   sourceLabels,
   enabledSources,
+  initialRequisitionId,
 }: {
   initial: Output;
   sourceLabels?: Record<string, string>;
   enabledSources?: string[];
+  /** Opened from "View candidates for this role" (?requisitionId=). */
+  initialRequisitionId?: string;
 }) {
   const stageLabel = useApplicationStageLabel();
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<ApplicationStage | "">("");
   const [source, setSource] = useState<ApplicationSource | "">("");
-  const [requisitionId, setRequisitionId] = useState("");
+  const [requisitionId, setRequisitionId] = useState(initialRequisitionId ?? "");
   const [knockout, setKnockout] = useState<KnockoutFilter | "">("");
   const [maxNotice, setMaxNotice] = useState("");
   const [maxCtcLakh, setMaxCtcLakh] = useState("");

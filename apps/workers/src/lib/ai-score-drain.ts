@@ -239,13 +239,19 @@ export async function drainAiScoreOutboxOnce(opts: DrainOpts): Promise<{
     }
   }
 
+  // A job a worker claimed and then never finished (the process was restarted
+  // by a deploy mid-call) sat at 'processing' forever — the candidate list's
+  // "Screening 389 of 391…" never completed. Anything claimed more than 15
+  // minutes ago is abandoned; it is claimed again like a pending job (the
+  // attempt cap still applies).
   const rows = await poolSql<ClaimedRow[]>`
     UPDATE public.ai_score_outbox
     SET status = 'processing', claimed_by = ${workerId}, claimed_at = now(),
         attempt_count = attempt_count + 1, last_attempt_at = now()
     WHERE id IN (
       SELECT id FROM public.ai_score_outbox
-      WHERE status = 'pending'
+      WHERE (status = 'pending'
+             OR (status = 'processing' AND claimed_at < now() - interval '15 minutes'))
         ${opts.onlyTenantId ? poolSql`AND tenant_id = ${opts.onlyTenantId}` : poolSql``}
       -- C1-F10: skip rows of non-active tenants (D3).
         ${tenantGateSql("ai_score_outbox")}

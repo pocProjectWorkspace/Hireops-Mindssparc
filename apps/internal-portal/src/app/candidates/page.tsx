@@ -21,7 +21,13 @@ export const dynamic = "force-dynamic"; // Auth-gated + reads live pipeline stat
  * advance / reject mutations with undo.
  */
 
-export default async function CandidatesPage() {
+export default async function CandidatesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ requisitionId?: string }>;
+}) {
+  const { requisitionId: reqParam } = await searchParams;
+  const initialRequisitionId = reqParam && /^[0-9a-f-]{36}$/i.test(reqParam) ? reqParam : undefined;
   const session = await requireAuth();
   const isAdmin = session.roles.includes("admin");
   const allowed = sessionCan(session, "candidates.triage");
@@ -44,7 +50,9 @@ export default async function CandidatesPage() {
   }
 
   const caller = createServerTRPCCaller(session);
-  const initial = await caller.listCandidatesByRequisition({});
+  const initial = await caller.listCandidatesByRequisition(
+    initialRequisitionId ? { requisitionId: initialRequisitionId } : {},
+  );
   const sourcesRes = await caller
     .listTenantSources({})
     .catch(() => ({ rows: [] as TenantSourceRow[] }));
@@ -69,6 +77,7 @@ export default async function CandidatesPage() {
           initial={initial}
           sourceLabels={sourceLabels}
           enabledSources={enabledSources}
+          initialRequisitionId={initialRequisitionId}
         />
         <CandidateDetailDrawer />
       </AppShell>

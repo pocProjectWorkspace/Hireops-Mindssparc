@@ -64,7 +64,20 @@ export function ResumeViewer({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const blob = await res.blob();
         url = URL.createObjectURL(blob);
-        const fileName = fileNameFrom(res.headers.get("content-disposition"), "cv");
+        // The API's filename header isn't readable cross-origin, so every
+        // download was "cv.docx" — name it after the candidate instead.
+        const ext = blob.type.includes("wordprocessingml")
+          ? "docx"
+          : blob.type === "application/pdf"
+            ? "pdf"
+            : blob.type === "application/msword"
+              ? "doc"
+              : "";
+        const safeName = candidateName.replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "Candidate";
+        const fileName = fileNameFrom(
+          res.headers.get("content-disposition"),
+          `${safeName} - CV${ext ? `.${ext}` : ""}`,
+        );
         const isPdf = blob.type === "application/pdf";
         // Word CVs: ask the API for an HTML rendering to show in the viewer.
         let html: string | null = null;

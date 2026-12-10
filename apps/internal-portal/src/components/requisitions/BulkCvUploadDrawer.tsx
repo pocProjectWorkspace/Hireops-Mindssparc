@@ -205,17 +205,26 @@ function BulkCvUploadDrawer({
   // When a batch finishes, refresh the candidate lists behind the drawer.
   const done = batch.data?.batch.done ?? false;
   useEffect(() => {
-    if (done) void utils.listCandidatesByRequisition.invalidate();
+    if (done) {
+      void utils.listCandidatesByRequisition.invalidate();
+      // The 'Recent uploads' line otherwise stays at '0 added · in progress'.
+      void list.refetch();
+    }
   }, [done, utils]);
 
   const totalBytes = useMemo(() => files.reduce((n, f) => n + f.size, 0), [files]);
 
   function addFiles(incoming: FileList | null) {
     if (!incoming) return;
+    // Copy NOW: the picker's FileList is live and is emptied when the input is
+    // reset (onPick), before React runs the state updater — "Choose files"
+    // silently added nothing while drag-and-drop worked.
+    const picked = Array.from(incoming);
+    if (picked.length === 0) return;
     setError(null);
     setFiles((prev) => {
       const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
-      return [...prev, ...Array.from(incoming).filter((f) => !seen.has(`${f.name}:${f.size}`))];
+      return [...prev, ...picked.filter((f) => !seen.has(`${f.name}:${f.size}`))];
     });
   }
 
@@ -446,6 +455,23 @@ function BulkCvUploadDrawer({
                 onRetry={(id) => retry.mutate({ batchId, itemIds: [id] })}
                 retryPending={retry.isPending}
               />
+              {done ? (
+                // The next step after an upload: go and work the candidates.
+                <div className="flex flex-wrap items-center gap-3 rounded-md border border-status-positive-200 bg-status-positive-50 px-3 py-2 text-sm">
+                  <span className="text-neutral-800">
+                    Done. {counts?.created ?? 0} added to {roleTitle}; they are being screened now.
+                  </span>
+                  <a
+                    href={`/candidates?requisitionId=${requisitionId}`}
+                    className="font-medium text-brand-700 underline"
+                  >
+                    View candidates for this role
+                  </a>
+                  <button type="button" className="text-neutral-600 underline" onClick={close}>
+                    Close
+                  </button>
+                </div>
+              ) : null}
             </section>
           ) : null}
 
