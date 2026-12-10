@@ -185,9 +185,14 @@ function agedCte(tenantId: string, filters: ReportFilters) {
       SELECT
         s.*,
         t.closed_at AS closed_at,
-        ROUND(
-          (EXTRACT(EPOCH FROM (COALESCE(t.closed_at, now()) - s.created_at)) / 86400.0)::numeric,
-          2
+        -- N-28 — never negative: a close recorded before the row's created_at
+        -- (seeded / back-dated history) reads as 0 days, not -3.
+        GREATEST(
+          ROUND(
+            (EXTRACT(EPOCH FROM (COALESCE(t.closed_at, now()) - s.created_at)) / 86400.0)::numeric,
+            2
+          ),
+          0
         )::float8 AS days_open
       FROM scoped s
       LEFT JOIN terminal t ON t.requisition_id = s.requisition_id
