@@ -208,7 +208,24 @@ function scopedInterviewsCte(tenantId: string, filters: ReportFilters): SQL {
       SELECT
         i.id AS id,
         i.status AS status,
-        i.round_name AS round_name,
+        -- N-29 — one row per round however it was typed: "Hiring manager",
+        -- "Hiring manager round" and "Hiring Manager Round" are the same round.
+        -- Matched ignoring case and a trailing "round"; shown with the most
+        -- common spelling (so "HR round" stays "HR", not "Hr").
+        (
+          SELECT v.name
+          FROM (
+            SELECT btrim(regexp_replace(i2.round_name, '\s+round\s*$', '', 'i')) AS name,
+                   count(*) AS n
+            FROM public.interviews i2
+            WHERE i2.tenant_id = i.tenant_id
+              AND lower(btrim(regexp_replace(i2.round_name, '\s+round\s*$', '', 'i')))
+                = lower(btrim(regexp_replace(i.round_name, '\s+round\s*$', '', 'i')))
+            GROUP BY 1
+            ORDER BY 2 DESC, 1 ASC
+            LIMIT 1
+          ) v
+        ) AS round_name,
         i.completed_at AS completed_at
       FROM public.interviews i
       ${join}

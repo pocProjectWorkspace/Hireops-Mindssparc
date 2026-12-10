@@ -5399,6 +5399,10 @@ export const appRouter = router({
           knockoutFailures: applications.knockoutFailures,
           knockoutEvaluatedAt: applications.knockoutEvaluatedAt,
           total: dsql<number>`(count(*) OVER ())::int`,
+          // D-25 — which job, and the stage's SLA (to say how far past it).
+          roleTitle: dsql<
+            string | null
+          >`(SELECT p.title FROM public.requisitions r JOIN public.positions p ON p.id = r.position_id WHERE r.id = ${applications.requisitionId})`,
           // PC-6 — compact screening-evidence counts (+ the evidence sort key).
           ...screeningSummaryColumns,
         })
@@ -5471,6 +5475,8 @@ export const appRouter = router({
             source: r.source,
             stage: r.stage,
             stageEnteredAt: r.stageEnteredAt.toISOString(),
+            roleTitle: r.roleTitle ?? null,
+            slaHours: (slaThresholds as Record<string, number | null>)[r.stage] ?? null,
             ...presentAiScore(r.aiScore, scoreVisible),
             aiScoreExplanation: presentScoreExplanation(r.aiScoreExplanation, scoreVisible),
             evidenceSummary: toScreeningSummary(r),

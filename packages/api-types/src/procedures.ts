@@ -282,6 +282,10 @@ export const candidateSummarySchema = z.object({
   source: applicationSourceSchema.nullable(),
   stage: applicationStageSchema,
   stageEnteredAt: z.string(),
+  /** D-25 — the requisition's role title. */
+  roleTitle: z.string().nullable().optional(),
+  /** D-25 — this stage's SLA in hours (null = no SLA). */
+  slaHours: z.number().nullable().optional(),
   // PC-6 / NEW-16: omitted when the tenant hides the screening score.
   aiScore: z.number().nullable().optional(),
   aiScoreExplanation: z.unknown().nullable(),

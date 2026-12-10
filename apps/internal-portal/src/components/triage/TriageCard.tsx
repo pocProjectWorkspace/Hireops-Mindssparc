@@ -18,20 +18,27 @@ type Row = Omit<RawRow, "aiScoreExplanation"> & { aiScoreExplanation?: unknown }
  * Time-in-stage: label + a Badge tone that escalates with SLA pressure.
  * Breach rows are always error-toned; feed rows warm up as they age.
  */
+function fmtHours(h: number): string {
+  return h < 1 ? "<1h" : h < 48 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+
 function timeInStage(
   stageEnteredAt: string,
   variant: "breach" | "feed",
+  slaHours?: number | null,
 ): {
   label: string;
   tone: BadgeTone;
 } {
   const hours = Math.floor((Date.now() - new Date(stageEnteredAt).getTime()) / (60 * 60 * 1000));
-  const label =
-    hours < 1
-      ? "<1h in stage"
-      : hours < 48
-        ? `${hours}h in stage`
-        : `${Math.floor(hours / 24)}d in stage`;
+  // D-25 — a breach says how far PAST the stage's SLA, not just time in stage.
+  if (variant === "breach" && slaHours != null && hours > slaHours) {
+    return {
+      label: `${fmtHours(hours - slaHours)} over the ${fmtHours(slaHours)} SLA`,
+      tone: "error",
+    };
+  }
+  const label = `${fmtHours(hours)} in stage`;
   if (variant === "breach") return { label, tone: "error" };
   const tone: BadgeTone = hours >= 72 ? "error" : hours >= 24 ? "warning" : "neutral";
   return { label, tone };
@@ -58,7 +65,11 @@ export function TriageCard({
   const applicationStageLabel = useApplicationStageLabel();
   const name = row.fullName ?? "(no name on file)";
   const scoreVisible = useScreeningScoreVisible();
-  const { label: inStageLabel, tone: inStageTone } = timeInStage(row.stageEnteredAt, variant);
+  const { label: inStageLabel, tone: inStageTone } = timeInStage(
+    row.stageEnteredAt,
+    variant,
+    row.slaHours,
+  );
 
   // UX-01: pull the selected row into view within the single triage
   // scroller — chiefly for a `?candidateId=` deep link that lands with a
@@ -89,6 +100,11 @@ export function TriageCard({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-neutral-900">{name}</p>
         <div className="mt-0.5 flex min-w-0 items-center gap-2">
+          {row.roleTitle ? (
+            <span className="shrink-0 truncate text-xs font-medium text-neutral-700">
+              {row.roleTitle}
+            </span>
+          ) : null}
           <span className="truncate text-xs text-neutral-500">{row.email ?? "—"}</span>
           <Badge tone="neutral" className="shrink-0">
             {applicationStageLabel(row.stage)}
