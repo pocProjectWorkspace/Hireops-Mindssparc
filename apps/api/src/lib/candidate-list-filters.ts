@@ -52,7 +52,7 @@ export const effectiveLocationSql: SQL<string> = sql<string>`COALESCE(
 )`;
 
 /** The recruiter ref code (C-XXXXXX) in SQL — must equal recruiterRefCode(). */
-const refCodeSql = sql`('C-' || upper(substr(replace(${candidates.id}::text, '-', ''), 1, 6)))`;
+const refCodeSql = sql`('C-' || upper(substr(md5(${candidates.id}::text), 1, 6)))`;
 
 export interface FactFilterResolution {
   /** The filters that will actually be applied. */
