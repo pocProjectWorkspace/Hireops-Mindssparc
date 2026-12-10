@@ -212,10 +212,15 @@ function BulkCvUploadDrawer({
 
   function addFiles(incoming: FileList | null) {
     if (!incoming) return;
+    // Copy NOW: the picker's FileList is live and is emptied when the input is
+    // reset (onPick), before React runs the state updater — "Choose files"
+    // silently added nothing while drag-and-drop worked.
+    const picked = Array.from(incoming);
+    if (picked.length === 0) return;
     setError(null);
     setFiles((prev) => {
       const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
-      return [...prev, ...Array.from(incoming).filter((f) => !seen.has(`${f.name}:${f.size}`))];
+      return [...prev, ...picked.filter((f) => !seen.has(`${f.name}:${f.size}`))];
     });
   }
 
