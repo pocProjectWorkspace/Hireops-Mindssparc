@@ -68,7 +68,10 @@ export async function drainWorkdayOutboxOnce(opts: SimulationDrainOpts): Promise
         attempt_count = attempt_count + 1, last_attempt_at = now()
     WHERE id IN (
       SELECT id FROM public.workday_sync_outbox
-      WHERE status = 'pending'
+      -- A claim abandoned by a worker restart (> 15 min) is taken up again.
+      WHERE (status = 'pending'
+             OR (status = 'processing' AND claimed_at < now() - interval '15 minutes'
+                 AND attempt_count < 5))
       -- C1-F10: skip rows of non-active tenants (D3) + module off (D4).
         ${tenantGateSql("workday_sync_outbox", "workday_handoff")}
       ORDER BY created_at

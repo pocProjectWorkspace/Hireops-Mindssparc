@@ -121,7 +121,9 @@ export async function drainAgentRunOutboxOnce(opts: AgentDrainOpts): Promise<{
         attempt_count = attempt_count + 1
     WHERE id IN (
       SELECT id FROM public.agent_run_outbox
-      WHERE status = 'pending'
+      -- A run whose 5-minute lock lapsed while 'processing' (worker restarted
+      -- mid-run) is taken up again rather than stuck forever.
+      WHERE (status = 'pending' OR (status = 'processing' AND attempt_count < 3))
         AND (locked_until IS NULL OR locked_until < now())
       -- C1-F10: skip rows of non-active tenants (D3).
         ${tenantGateSql("agent_run_outbox")}
