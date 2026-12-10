@@ -872,6 +872,9 @@ function BulkResultBanner({
   onDismiss: () => void;
 }) {
   const skipped = result.results.filter((r) => r.status === "skipped");
+  // D-24 — who moved, and where to (not only a total).
+  const moved = result.results.filter((r) => r.status === "moved");
+  const stageLabel = useApplicationStageLabel();
   return (
     <div
       role="status"
@@ -895,6 +898,20 @@ function BulkResultBanner({
           Dismiss
         </button>
       </div>
+      {moved.length > 0 ? (
+        <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs text-neutral-700">
+          {moved.map((r) => (
+            <li key={r.applicationId}>
+              <span className="font-medium">
+                {nameById.get(r.applicationId) ?? `Application ${r.applicationId.slice(0, 8)}`}
+              </span>
+              {": "}
+              {r.fromStage ? stageLabel(r.fromStage) : "—"} →{" "}
+              {r.toStage ? stageLabel(r.toStage) : "—"}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {skipped.length > 0 ? (
         <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs text-neutral-700">
           {skipped.map((r) => (

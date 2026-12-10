@@ -55,6 +55,11 @@ export function BulkActionsBar({
   const stageLabel = useApplicationStageLabel();
   const [moveTarget, setMoveTarget] = useState<ApplicationStage>("shortlisted");
   const [rejectOpen, setRejectOpen] = useState(false);
+  // D-24 — advance / move ask first (reject already had a dialog).
+  const [pendingMove, setPendingMove] = useState<Omit<
+    BulkMoveApplicationsInput,
+    "selection"
+  > | null>(null);
 
   const bulk = trpc.bulkMoveApplications.useMutation({
     onSuccess: (res) => {
@@ -62,6 +67,7 @@ export function BulkActionsBar({
       void utils.listShortlist.invalidate();
       void utils.listCandidates.invalidate();
       setRejectOpen(false);
+      setPendingMove(null);
       onDone(res);
     },
   });
@@ -90,7 +96,7 @@ export function BulkActionsBar({
           size="sm"
           variant="secondary"
           disabled={disabled}
-          onClick={() => run({ action: "advance_next" })}
+          onClick={() => setPendingMove({ action: "advance_next" })}
         >
           Advance to next stage
         </Button>
@@ -113,7 +119,7 @@ export function BulkActionsBar({
           size="sm"
           variant="secondary"
           disabled={disabled}
-          onClick={() => run({ action: "move_to_stage", targetStage: moveTarget })}
+          onClick={() => setPendingMove({ action: "move_to_stage", targetStage: moveTarget })}
         >
           Move
         </Button>
@@ -124,6 +130,28 @@ export function BulkActionsBar({
           Clear selection
         </Button>
       </div>
+      {pendingMove && !bulk.isPending ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm bulk move"
+          className="flex w-full flex-wrap items-center gap-2 rounded-md border border-brand-300 bg-white px-3 py-2 text-sm"
+        >
+          <span className="text-neutral-800">
+            {pendingMove.action === "advance_next"
+              ? `Move ${count.toLocaleString("en-IN")} candidate${count === 1 ? "" : "s"} to their next stage?`
+              : `Move ${count.toLocaleString("en-IN")} candidate${count === 1 ? "" : "s"} to ${stageLabel(
+                  pendingMove.targetStage ?? moveTarget,
+                )}?`}{" "}
+            Anyone a stage gate blocks is skipped and listed with the reason.
+          </span>
+          <Button size="sm" onClick={() => run(pendingMove)}>
+            Confirm
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setPendingMove(null)}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
       {bulk.isPending ? (
         <p className="w-full text-xs text-brand-800" role="status">
           Working… each candidate goes through the same checks as a single move.
