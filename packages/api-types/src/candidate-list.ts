@@ -72,6 +72,8 @@ export const candidateListFilterSchema = applicationFactFiltersSchema.extend({
   stage: applicationStageSchema.optional(),
   source: applicationSourceSchema.optional(),
   requisitionId: z.string().uuid().optional(),
+  /** Only applications past their stage's SLA (the former Triage hot zone). */
+  pastSlaOnly: z.boolean().optional(),
 });
 export type CandidateListFilter = z.infer<typeof candidateListFilterSchema>;
 

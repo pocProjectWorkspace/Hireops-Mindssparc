@@ -21,6 +21,7 @@ import type {
 } from "@hireops/api-types";
 import { canSeeScreeningComp, type CompViewer } from "./screening-answers";
 import { evidenceOrderSql } from "./screening-evidence-read";
+import { requisitionRefSql } from "./requisition-ref";
 
 /** Escape LIKE / ILIKE metacharacters so user text matches literally. */
 export function escapeLike(raw: string): string {
@@ -104,12 +105,16 @@ export function factFilterConditions(f: ApplicationFactFilters): SQL[] {
   return out;
 }
 
-/** Name / ref-code search (case-insensitive substring, like the old JS filter). */
+/**
+ * Name / candidate-ID / requisition-ID search (case-insensitive substring).
+ * Searching a Workday ID (JR-260452, R0024651) or REQ-… returns that
+ * requisition's candidates — it used to say "No candidates match".
+ */
 export function searchCondition(search: string | undefined): SQL | null {
   const q = search?.trim();
   if (!q) return null;
   const pattern = `%${escapeLike(q)}%`;
-  return sql`(${persons.fullName} ILIKE ${pattern} OR ${refCodeSql} ILIKE ${pattern})`;
+  return sql`(${persons.fullName} ILIKE ${pattern} OR ${refCodeSql} ILIKE ${pattern} OR ${requisitionRefSql(applications.requisitionId)} ILIKE ${pattern})`;
 }
 
 /**
@@ -119,9 +124,13 @@ export function searchCondition(search: string | undefined): SQL | null {
 export function candidateListConditions(
   filter: CandidateListFilter,
   viewer: CompViewer,
-  opts: { includeRequisition?: boolean } = {},
+  opts: {
+    includeRequisition?: boolean;
+    /** The tenant's resolved stage SLAs (hours), needed for pastSlaOnly. */
+    slaThresholds?: Record<string, number | null>;
+  } = {},
 ): { conditions: SQL[]; compFilterIgnored: boolean } {
-  const { search, stage, source, requisitionId, ...facts } = filter;
+  const { search, stage, source, requisitionId, pastSlaOnly, ...facts } = filter;
   const { applied, compFilterIgnored } = resolveFactFilters(facts, viewer);
   const conditions: SQL[] = [];
   if (requisitionId && opts.includeRequisition !== false) {
@@ -131,8 +140,21 @@ export function candidateListConditions(
   if (source) conditions.push(eq(applications.source, source));
   const s = searchCondition(search);
   if (s) conditions.push(s);
+  if (pastSlaOnly && opts.slaThresholds) conditions.push(pastSlaCondition(opts.slaThresholds));
   conditions.push(...factFilterConditions(applied));
   return { conditions, compFilterIgnored };
+}
+
+/** Hours in the current stage exceed that stage's SLA (stages without one never match). */
+export function pastSlaCondition(thresholds: Record<string, number | null>): SQL {
+  const clauses = Object.entries(thresholds)
+    .filter(([, h]) => h !== null)
+    .map(
+      ([stage, h]) =>
+        sql`WHEN ${applications.currentStage} = ${stage} THEN extract(epoch FROM (now() - ${applications.stageEnteredAt})) / 3600.0 > ${h}`,
+    );
+  if (clauses.length === 0) return sql`false`;
+  return sql`(CASE ${sql.join(clauses, sql.raw(" "))} ELSE false END)`;
 }
 
 /** AND the conditions, or undefined for none (drizzle's "no WHERE"). */

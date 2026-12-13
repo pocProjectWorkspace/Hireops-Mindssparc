@@ -12,6 +12,7 @@ import { InterviewPlanSection } from "@/components/interviews/InterviewPlanSecti
 import { RevisionSuggestionsCard } from "@/components/requirements/RevisionSuggestionsCard";
 import { AiAssistedPill, useProvenanceMap } from "@/components/iris/AiAssistedPill";
 import { humanize } from "@/lib/labels";
+import { fallbackRequisitionRef } from "@/lib/requisition-ref";
 import { BulkCvUploadButton } from "./BulkCvUploadDrawer";
 import { PublishPanel } from "./PublishPanel";
 import { ScreeningRulesEditor } from "./ScreeningRulesEditor";
@@ -213,12 +214,14 @@ export function RequisitionDetailView({
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2">
+              {/* The requisition ID Solenis track everything by. */}
+              <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-sm text-neutral-700">
+                {r.workdayJobRequisitionId ?? fallbackRequisitionRef(requisitionId)}
+              </span>
               <h2 className="text-lg font-semibold text-neutral-900">{r.title}</h2>
               <Badge tone={REQ_STATUS_TONE[r.status] ?? "neutral"}>{statusLabel(r.status)}</Badge>
               <AiAssistedPill row={provenance.get(requisitionId)} />
-              {r.workdayJobRequisitionId ? (
-                <Badge tone="info">Imported from Workday · {r.workdayJobRequisitionId}</Badge>
-              ) : null}
+              {r.workdayJobRequisitionId ? <Badge tone="info">Imported from Workday</Badge> : null}
               {r.diverseSlateRequired ? (
                 canViewDiverseSlate && !r.isDraft ? (
                   <DiverseSlateBadge requisitionId={requisitionId} />

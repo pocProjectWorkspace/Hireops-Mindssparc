@@ -131,6 +131,7 @@ import {
   type ApplicationStage,
   type TenantBoundDb,
 } from "@hireops/db";
+import { fallbackRequisitionRef, requisitionRefSql } from "../lib/requisition-ref";
 import { yearsFromWorkHistory, evaluateKnockouts, type KnockoutInput } from "@hireops/ai-scoring";
 import { SLA_THRESHOLDS_HOURS, resolveSlaThresholds } from "../lib/sla-thresholds";
 import { displayNamesForMemberships } from "../lib/membership-names";
@@ -3062,6 +3063,8 @@ const OFFER_APP_STAGES = new Set(["offer_drafted", "offer_accepted"]);
 interface RoReqFacet {
   id: string;
   status: string;
+  /** Workday ID (JR-…, R00…) or REQ-XXXXXX. */
+  requisitionRef: string;
   title: string | null;
   department: string | null;
   seniority: string | null;
@@ -3169,6 +3172,7 @@ async function loadRequirementOwnerFacets(
     .select({
       id: requisitions.id,
       status: requisitions.status,
+      requisitionRef: requisitionRefSql(requisitions.id),
       openings: requisitions.numberOfOpenings,
       createdAt: requisitions.createdAt,
       jdVersionId: jdVersions.id,
@@ -3211,6 +3215,7 @@ async function loadRequirementOwnerFacets(
     healthWeights,
     id: r.id,
     status: r.status,
+    requisitionRef: r.requisitionRef,
     title: r.title ?? null,
     department: r.department ?? null,
     seniority: r.seniority ?? null,
@@ -3466,7 +3471,7 @@ function facetToOwnerRow(f: RoReqFacet, benchmarks: TenantBenchmark[]): Requirem
     .slice(0, 4);
   return {
     id: f.id,
-    displayRef: `REQ-${createHash("md5").update(f.id).digest("hex").slice(0, 6).toUpperCase()}`,
+    displayRef: f.requisitionRef,
     title: f.title,
     department: f.department,
     status: f.status,
@@ -7412,7 +7417,11 @@ export const appRouter = router({
       if (input.selection.mode === "ids") {
         ids = [...new Set(input.selection.applicationIds)];
       } else {
-        const { conditions } = candidateListConditions(input.selection.filter, permsOf(ctx));
+        const { conditions } = candidateListConditions(input.selection.filter, permsOf(ctx), {
+          slaThresholds: ctx.tenantId
+            ? await resolveTenantSlaThresholdsDb(ctx.tenantId)
+            : SLA_THRESHOLDS_HOURS,
+        });
         const matched = await db
           .select({ id: applications.id })
           .from(applications)
@@ -25389,9 +25398,13 @@ export const appRouter = router({
       const requestedSort: CandidateListSort = sortIn ?? (scoreVisible ? "ai_score" : "evidence");
       const sort: CandidateListSort =
         !scoreVisible && requestedSort === "ai_score" ? "evidence" : requestedSort;
-      const { conditions } = candidateListConditions(filter, permsOf(ctx));
+      const slaThresholds = ctx.tenantId
+        ? await resolveTenantSlaThresholdsDb(ctx.tenantId)
+        : SLA_THRESHOLDS_HOURS;
+      const { conditions } = candidateListConditions(filter, permsOf(ctx), { slaThresholds });
       const { conditions: facetConditions } = candidateListConditions(filter, permsOf(ctx), {
         includeRequisition: false,
+        slaThresholds,
       });
       // D-69 — the candidate list follows the caller's `requisitions.read`
       // scope: a recruiter limited to their business unit sees only that unit's
@@ -25412,6 +25425,7 @@ export const appRouter = router({
         .select({
           requisitionId: applications.requisitionId,
           roleTitle: positions.title,
+          requisitionRef: requisitionRefSql(applications.requisitionId),
           count: dsql<number>`count(*)::int`,
           stages: dsql<ApplicationStage[]>`array_agg(DISTINCT ${applications.currentStage})`,
         })
@@ -25555,7 +25569,13 @@ export const appRouter = router({
 
       const groups = new Map<
         string,
-        { requisitionId: string; roleTitle: string; stages: ApplicationStage[]; rows: unknown[] }
+        {
+          requisitionId: string;
+          roleTitle: string;
+          requisitionRef: string;
+          stages: ApplicationStage[];
+          rows: unknown[];
+        }
       >();
 
       for (const r of rows) {
@@ -25583,6 +25603,9 @@ export const appRouter = router({
           g = {
             requisitionId: r.requisitionId,
             roleTitle: r.roleTitle ?? "Untitled requisition",
+            requisitionRef:
+              facetByReq.get(r.requisitionId)?.requisitionRef ??
+              fallbackRequisitionRef(r.requisitionId),
             stages: facetByReq.get(r.requisitionId)?.stages ?? [],
             rows: [],
           };
@@ -25623,6 +25646,7 @@ export const appRouter = router({
       const shapedGroups = [...groups.values()].map((g) => ({
         requisitionId: g.requisitionId,
         roleTitle: g.roleTitle,
+        requisitionRef: g.requisitionRef,
         phase: rollupRequisitionPhase(g.stages),
         candidateCount: facetByReq.get(g.requisitionId)?.count ?? g.rows.length,
         rows: g.rows,
@@ -25636,6 +25660,7 @@ export const appRouter = router({
         requisitionFacets: facetRows.map((f) => ({
           requisitionId: f.requisitionId,
           roleTitle: f.roleTitle ?? "Untitled requisition",
+          requisitionRef: f.requisitionRef,
           count: f.count,
         })),
         compFilterAvailable: canSeeScreeningComp(permsOf(ctx)),
