@@ -122,3 +122,27 @@ The live log is **`docs/new-set/SOLENIS-FIX-TRACKER-7DEC.md`** — keep it updat
 - **Owner:** away for 7–8 days from 11 Dec. Shankar is in charge in the meantime.
 - **Solenis testers:** working from the QA portal and the Solenis test logins.
 - **Sinchana / Shankar** have run demos before from `docs/new-set/SOLENIS-ADMIN-DEMO-GUIDE.html` (kept local — it contains logins and is not committed).
+
+
+---
+
+## 9. Update — 13 Dec (UI & performance round, PRs #48–#52)
+
+**Infrastructure changed (important):**
+- The Solenis Railway services (`welcoming-sparkle` → `api`, `workers`) now run in **Southeast Asia (Singapore)**, next to the Supabase database (ap-southeast-1). They were in us-west2, which put ~176 ms on every database query. Don't move them back. Changed with `railway service scale --service <svc> southeast-asia=1 us-west2=0`.
+- The Vercel projects `solenis-portal` and `solenis-partner-portal` render in **sin1** (Singapore). Staging (`hireops-staging`, `hireops-portal`) was **not** moved.
+- Result: DB round trip 176 ms → 3 ms; pages 4–9 s → 0.3–0.6 s.
+
+**Product changes:**
+- **Requisition ID** everywhere = the Workday ID token (`JR-…`, `R00…`; some exports carry "R0024651 Title (Open)" — only the first token is used), else `REQ-XXXXXX` (md5 of the id). Helper: `apps/api/src/lib/requisition-ref.ts` (SQL + TS) and `apps/internal-portal/src/lib/requisition-ref.ts` (browser md5). Candidates search matches it.
+- **Triage** now redirects to `/candidates?view=sla` (new "Past SLA only" filter). The old Triage components remain in the code but are unused.
+- **Advance** into the interview stage now schedules instead (row button reads "Schedule"; candidate panel opens the schedule form). The API refuses a forward move into `tech_interview` with no booked round — expect bulk moves to list such rows as skipped.
+- **Workday re-import** matches on the ID token (`workdayIdToken` in router.ts), so the duplicate problem can't recur.
+- **Pilot email redirect** tags by recipient: `hireops.poc+candidates@`, `+staff@`, `+partners@` (`packages/notifications/src/redirect.ts`).
+- **Scheduling defaults (Solenis)**: unset availability = busy; hours 09:00–18:00.
+- **Terminology**: Requisition (the opening, with its ID) / Role (job title) / Job description. Menu: "Requisition approvals", "Job descriptions".
+- **Collapsible menu** (`components/nav/NavGroup.tsx`): Recruiting, Requisitions, Interview panel open by default.
+
+**Data scripts added:** `solenis-dup-workday-reqs.sql` (applied), `solenis-scheduling-defaults.sql` (applied).
+
+**Open:** "schedule form closed on its own" — not reproduced; ask the tester for the screen and last click.
