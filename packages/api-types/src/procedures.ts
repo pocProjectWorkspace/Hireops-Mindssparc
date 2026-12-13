@@ -391,6 +391,8 @@ export const candidateByRequisitionRowSchema = z.object({
 export const candidatesByRequisitionGroupSchema = z.object({
   requisitionId: z.string().uuid(),
   roleTitle: z.string(),
+  /** The requisition ID shown to users: Workday ID (JR-…, R00…) or REQ-XXXXXX. */
+  requisitionRef: z.string().optional(),
   phase: requisitionPhaseSchema,
   /** PC-5 — every row of this requisition matching the filters (all pages). */
   candidateCount: z.number().int().min(0),
@@ -404,6 +406,7 @@ export const candidatesByRequisitionGroupSchema = z.object({
 export const candidatesByRequisitionFacetSchema = z.object({
   requisitionId: z.string().uuid(),
   roleTitle: z.string(),
+  requisitionRef: z.string().optional(),
   /** Matching rows under every filter EXCEPT requisitionId. */
   count: z.number().int().min(0),
 });

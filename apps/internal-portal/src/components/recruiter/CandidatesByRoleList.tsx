@@ -251,6 +251,11 @@ function GroupAccordion({
             open && "rotate-90",
           )}
         />
+        {group.requisitionRef ? (
+          <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs text-neutral-700">
+            {group.requisitionRef}
+          </span>
+        ) : null}
         <span className="text-base font-semibold text-neutral-900">{group.roleTitle}</span>
         <Badge tone="neutral" pill>
           {group.candidateCount} {group.candidateCount === 1 ? "candidate" : "candidates"}
@@ -426,16 +431,23 @@ export function CandidatesByRoleList({
   sourceLabels,
   enabledSources,
   initialRequisitionId,
+  initialPastSla = false,
+  initialStage,
 }: {
   initial: Output;
   sourceLabels?: Record<string, string>;
   enabledSources?: string[];
   /** Opened from "View candidates for this role" (?requisitionId=). */
   initialRequisitionId?: string;
+  /** Opened from the Triage shortcut (?view=sla). */
+  initialPastSla?: boolean;
+  /** Opened from the Triage shortcut (?view=new). */
+  initialStage?: ApplicationStage;
 }) {
   const stageLabel = useApplicationStageLabel();
   const [search, setSearch] = useState("");
-  const [stage, setStage] = useState<ApplicationStage | "">("");
+  const [stage, setStage] = useState<ApplicationStage | "">(initialStage ?? "");
+  const [pastSla, setPastSla] = useState(initialPastSla);
   const [source, setSource] = useState<ApplicationSource | "">("");
   const [requisitionId, setRequisitionId] = useState(initialRequisitionId ?? "");
   const [knockout, setKnockout] = useState<KnockoutFilter | "">("");
@@ -478,8 +490,9 @@ export function CandidatesByRoleList({
         : {}),
       ...(dLocation ? { locationContains: dLocation } : {}),
       ...(partner ? { hasPartner: partner === "yes" } : {}),
+      ...(pastSla ? { pastSlaOnly: true } : {}),
     };
-  }, [dSearch, stage, source, requisitionId, knockout, dNotice, dCtc, dLocation, partner]);
+  }, [dSearch, stage, source, requisitionId, knockout, dNotice, dCtc, dLocation, partner, pastSla]);
   const filterKey = JSON.stringify(filter);
 
   // Any filter / sort / page-size change → back to page 1, selection cleared.
@@ -568,7 +581,8 @@ export function CandidatesByRoleList({
     maxNotice !== "" ||
     maxCtcLakh !== "" ||
     location !== "" ||
-    partner !== "";
+    partner !== "" ||
+    pastSla;
   const clearFilters = () => {
     setSearch("");
     setStage("");
@@ -579,6 +593,7 @@ export function CandidatesByRoleList({
     setMaxCtcLakh("");
     setLocation("");
     setPartner("");
+    setPastSla(false);
   };
 
   return (
@@ -610,22 +625,25 @@ export function CandidatesByRoleList({
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name or ID…"
-          aria-label="Search by name or ID"
+          placeholder="Search by name, candidate ID or requisition ID…"
+          aria-label="Search by name, candidate ID or requisition ID"
           className={cn(inputClass, "min-w-64 flex-1")}
         />
         <select
-          aria-label="Filter by role"
+          aria-label="Filter by requisition"
           value={requisitionId}
           onChange={(e) => setRequisitionId(e.target.value)}
           className={selectClass}
         >
-          <option value="">All roles</option>
-          {(data.requisitionFacets ?? []).map((f) => (
-            <option key={f.requisitionId} value={f.requisitionId}>
-              {f.roleTitle} ({f.count})
-            </option>
-          ))}
+          <option value="">All requisitions</option>
+          {[...(data.requisitionFacets ?? [])]
+            .sort((a, b) => (a.requisitionRef ?? "").localeCompare(b.requisitionRef ?? ""))
+            .map((f) => (
+              <option key={f.requisitionId} value={f.requisitionId}>
+                {f.requisitionRef ? `${f.requisitionRef} · ` : ""}
+                {f.roleTitle} ({f.count})
+              </option>
+            ))}
         </select>
         <select
           aria-label="Filter by stage"
@@ -716,6 +734,14 @@ export function CandidatesByRoleList({
           <option value="yes">Partner-sourced</option>
           <option value="no">Direct only</option>
         </select>
+        <label className="flex items-center gap-1.5 text-sm text-neutral-700">
+          <input
+            type="checkbox"
+            checked={pastSla}
+            onChange={(e) => setPastSla(e.currentTarget.checked)}
+          />
+          Past SLA only
+        </label>
         {anyFilter ? (
           <button
             type="button"

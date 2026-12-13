@@ -87,18 +87,20 @@ export async function withTenantContext<T>(
     // set_config(key, value, is_local=true). We pass empty strings for
     // missing values because set_config can't store NULL; the trigger
     // function uses NULLIF(..., '') to map them back to NULL at read time.
-    await tx.execute(drizzleSql`SELECT set_config('request.jwt.claims', ${claimsJson}, true)`);
-    await tx.execute(
-      drizzleSql`SELECT set_config('app.actor_user_id', ${actorUserId ?? ""}, true)`,
-    );
-    await tx.execute(
-      drizzleSql`SELECT set_config('app.actor_membership_id', ${actorMembershipId ?? ""}, true)`,
-    );
-    await tx.execute(drizzleSql`SELECT set_config('app.request_id', ${requestId ?? ""}, true)`);
-    await tx.execute(drizzleSql`SELECT set_config('app.user_agent', ${userAgent ?? ""}, true)`);
-    await tx.execute(drizzleSql`SELECT set_config('app.ip_address', ${ipAddress ?? ""}, true)`);
-    await tx.execute(drizzleSql`SELECT set_config('app.source', ${source}, true)`);
-    await tx.execute(drizzleSql`SET LOCAL ROLE authenticated`);
+    //
+    // ONE statement, not eight: every statement is a database round trip, and
+    // the Solenis API sat ~176 ms from its database — eight separate
+    // set_configs + SET LOCAL ROLE cost ~1.4 s on every request.
+    // set_config('role', …, true) is the function form of SET LOCAL ROLE.
+    await tx.execute(drizzleSql`SELECT
+      set_config('request.jwt.claims', ${claimsJson}, true),
+      set_config('app.actor_user_id', ${actorUserId ?? ""}, true),
+      set_config('app.actor_membership_id', ${actorMembershipId ?? ""}, true),
+      set_config('app.request_id', ${requestId ?? ""}, true),
+      set_config('app.user_agent', ${userAgent ?? ""}, true),
+      set_config('app.ip_address', ${ipAddress ?? ""}, true),
+      set_config('app.source', ${source}, true),
+      set_config('role', 'authenticated', true)`);
     return callback({ db: tx, claims });
   });
 }

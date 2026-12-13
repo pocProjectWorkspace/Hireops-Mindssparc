@@ -24,9 +24,12 @@ export const dynamic = "force-dynamic"; // Auth-gated + reads live pipeline stat
 export default async function CandidatesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ requisitionId?: string }>;
+  searchParams: Promise<{ requisitionId?: string; view?: string }>;
 }) {
-  const { requisitionId: reqParam } = await searchParams;
+  const { requisitionId: reqParam, view } = await searchParams;
+  // Triage shortcut views: ?view=sla (past their stage SLA), ?view=new (new applications).
+  const initialPastSla = view === "sla";
+  const initialStage = view === "new" ? ("application_received" as const) : undefined;
   const initialRequisitionId = reqParam && /^[0-9a-f-]{36}$/i.test(reqParam) ? reqParam : undefined;
   const session = await requireAuth();
   const isAdmin = session.roles.includes("admin");
@@ -50,9 +53,11 @@ export default async function CandidatesPage({
   }
 
   const caller = createServerTRPCCaller(session);
-  const initial = await caller.listCandidatesByRequisition(
-    initialRequisitionId ? { requisitionId: initialRequisitionId } : {},
-  );
+  const initial = await caller.listCandidatesByRequisition({
+    ...(initialRequisitionId ? { requisitionId: initialRequisitionId } : {}),
+    ...(initialPastSla ? { pastSlaOnly: true } : {}),
+    ...(initialStage ? { stage: initialStage } : {}),
+  });
   const sourcesRes = await caller
     .listTenantSources({})
     .catch(() => ({ rows: [] as TenantSourceRow[] }));
@@ -78,6 +83,8 @@ export default async function CandidatesPage({
           sourceLabels={sourceLabels}
           enabledSources={enabledSources}
           initialRequisitionId={initialRequisitionId}
+          initialPastSla={initialPastSla}
+          initialStage={initialStage}
         />
         <CandidateDetailDrawer />
       </AppShell>
