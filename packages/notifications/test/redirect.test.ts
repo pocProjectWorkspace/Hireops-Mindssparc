@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redirectAddressFor, RedirectingEmailProvider, redirectMessage } from "../src/redirect";
+import { pilotCopyLabel, RedirectingEmailProvider, redirectMessage } from "../src/redirect";
 import type { EmailMessage, EmailProvider, EmailSendResult } from "../src/types";
 
 const msg: EmailMessage = {
@@ -15,8 +15,8 @@ const msg: EmailMessage = {
 describe("redirectMessage", () => {
   it("sends to the redirect mailbox and keeps the intended recipient visible", () => {
     const out = redirectMessage(msg, "qa@example.org");
-    expect(out.to).toBe("qa+staff@example.org");
-    expect(out.subject).toBe("[To: candidate@example.com] Your interview");
+    expect(out.to).toBe("qa@example.org");
+    expect(out.subject).toBe("[Staff · To: candidate@example.com] Your interview");
     expect(out.html).toContain("<body><div");
     expect(out.html).toContain("candidate@example.com");
     expect(out.text.startsWith("Pilot copy.")).toBe(true);
@@ -47,26 +47,20 @@ describe("RedirectingEmailProvider", () => {
     const p = new RedirectingEmailProvider(inner, "qa@example.org");
     const res = await p.send(msg);
     expect(res.providerMessageId).toBe("id-1");
-    expect(sent[0]?.to).toBe("qa+staff@example.org");
+    expect(sent[0]?.to).toBe("qa@example.org");
   });
 });
 
-describe("redirectAddressFor — candidate vs staff copies (one inbox)", () => {
-  it("tags candidate, partner and staff copies", () => {
-    expect(redirectAddressFor("hireops.poc@gmail.com", "candidate")).toBe(
-      "hireops.poc+candidates@gmail.com",
-    );
-    expect(redirectAddressFor("hireops.poc@gmail.com", "partner")).toBe(
-      "hireops.poc+partners@gmail.com",
-    );
-    expect(redirectAddressFor("hireops.poc@gmail.com", "panelist")).toBe(
-      "hireops.poc+staff@gmail.com",
-    );
-    expect(redirectAddressFor("hireops.poc@gmail.com", "recruiter")).toBe(
-      "hireops.poc+staff@gmail.com",
-    );
+describe("pilot copies all go to the exact inbox address", () => {
+  it("never plus-tags the address (Resend sandbox rejects it)", () => {
+    const out = redirectMessage({ ...msg, recipientType: "candidate" }, "hireops.poc@gmail.com");
+    expect(out.to).toBe("hireops.poc@gmail.com");
+    expect(out.subject.startsWith("[Candidate · To: candidate@example.com]")).toBe(true);
   });
-  it("leaves an address that already has a +tag alone", () => {
-    expect(redirectAddressFor("box+qa@x.com", "candidate")).toBe("box+qa@x.com");
+  it("labels candidate, partner and staff copies", () => {
+    expect(pilotCopyLabel("candidate")).toBe("Candidate");
+    expect(pilotCopyLabel("partner")).toBe("Partner");
+    expect(pilotCopyLabel("panelist")).toBe("Staff");
+    expect(pilotCopyLabel("recruiter")).toBe("Staff");
   });
 });
