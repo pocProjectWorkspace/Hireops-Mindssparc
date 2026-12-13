@@ -324,7 +324,7 @@ export const MAIN_NAV: NavItem[] = [
   },
   {
     key: "requisition-approvals",
-    label: "Req approvals",
+    label: "Requisition approvals",
     href: "/requisition-approvals",
     icon: <IconReqApprovals />,
     caps: ["requisitions.approvals_read"],
@@ -342,7 +342,7 @@ export const MAIN_NAV: NavItem[] = [
   // caller's own requisitions.
   {
     key: "jd-library",
-    label: "JD library",
+    label: "Job descriptions",
     href: "/jd-library",
     icon: <IconDocuments />,
     caps: ["requisitions.owner_insights"],

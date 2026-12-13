@@ -41,7 +41,7 @@ const ENFORCEMENT_META: Record<
   off: {
     severity: "critical",
     chip: "off",
-    line: "Bias gate is OFF, JD wording is not screened before approval.",
+    line: "Bias gate is OFF, job description wording is not screened before approval.",
   },
   warn: {
     severity: "warning",

@@ -3492,7 +3492,7 @@ function facetToOwnerRow(f: RoReqFacet, benchmarks: TenantBenchmark[]): Requirem
 function facetActions(f: RoReqFacet): RoActionItem[] {
   const out: RoActionItem[] = [];
   const href = `/requisitions/${f.id}`;
-  const roleName = f.title ?? "Untitled requisition";
+  const roleName = f.title ?? "Untitled role";
   const isTerminal = f.status === "filled" || f.status === "closed";
   const push = (
     kind: RoActionKind,
@@ -25605,7 +25605,7 @@ export const appRouter = router({
         if (!g) {
           g = {
             requisitionId: r.requisitionId,
-            roleTitle: r.roleTitle ?? "Untitled requisition",
+            roleTitle: r.roleTitle ?? "Untitled role",
             requisitionRef:
               facetByReq.get(r.requisitionId)?.requisitionRef ??
               fallbackRequisitionRef(r.requisitionId),
@@ -25662,7 +25662,7 @@ export const appRouter = router({
         page: { offset, limit, total },
         requisitionFacets: facetRows.map((f) => ({
           requisitionId: f.requisitionId,
-          roleTitle: f.roleTitle ?? "Untitled requisition",
+          roleTitle: f.roleTitle ?? "Untitled role",
           requisitionRef: f.requisitionRef,
           count: f.count,
         })),
@@ -25831,7 +25831,7 @@ export const appRouter = router({
           applicationId: r.applicationId,
           fullName: mask.maskName ? candidateMaskLabel(r.candidateId) : r.fullName,
           source: r.source,
-          roleTitle: r.roleTitle ?? "Untitled requisition",
+          roleTitle: r.roleTitle ?? "Untitled role",
           aiScore: score,
           aiScoreExplanation: r.aiScoreExplanation,
           tier: tier as MatchTier,

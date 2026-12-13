@@ -271,7 +271,7 @@ function VersionHistory({
   if (q.error)
     return <p className="py-2 text-sm text-status-error-600">Couldn&rsquo;t load versions.</p>;
   const versions = q.data?.versions ?? [];
-  const title = q.data?.title ?? "JD";
+  const title = q.data?.title ?? "Job description";
   if (versions.length === 0)
     return <p className="py-2 text-sm text-neutral-500">No JD versions yet.</p>;
 

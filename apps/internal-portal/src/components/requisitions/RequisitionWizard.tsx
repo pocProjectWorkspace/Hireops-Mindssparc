@@ -649,7 +649,7 @@ export function RequisitionWizard({
       ok: jdFilled && !biasBlocked,
       step: 2,
       reason: biasBlocked
-        ? "The JD contains blocked language, revise it in the JD step."
+        ? "The job description contains blocked language, revise it in the Job description step."
         : undefined,
     },
     { label: "At least one skill weighted", ok: skillsFilled, step: 3 },
@@ -1437,7 +1437,10 @@ export function RequisitionWizard({
                 value={`Required, minimum ${diverseSlateInput().diverseSlateMin ?? `${diverseDefaults?.defaultMin ?? 2} (organisation default)`}`}
               />
             ) : null}
-            <Row label="JD sections" value={`${filledSectionCount(sections)} of 7 filled`} />
+            <Row
+              label="Job description sections"
+              value={`${filledSectionCount(sections)} of 7 filled`}
+            />
             <Row
               label="Skills"
               value={

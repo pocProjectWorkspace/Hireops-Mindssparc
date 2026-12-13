@@ -1217,7 +1217,7 @@ export function ReportsHubClient({
               title={
                 isUnfiltered ? "No approval requests yet" : "No approval requests in this period"
               }
-              hint="Requests appear here as soon as a headcount envelope, requisition, JD or offer enters an approval chain."
+              hint="Requests appear here as soon as a headcount envelope, requisition, job description or offer enters an approval chain."
             />
           </Card>
         ) : (
