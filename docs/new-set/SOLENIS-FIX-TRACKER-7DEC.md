@@ -181,3 +181,17 @@ Needs a decision, not code: N-32 multi-level approval chains (feature build), N-
 
 Note: only 8 panellists have published availability; with the new default, slot finding needs every panellist on the interview to have set availability.
 | Triage as work queue (user decision, option B) | /triage is its own screen again: tabs Awaiting decision / Past SLA / New applications with counts; rows show candidate ID, requisition ID + role, stage, AI score, time past SLA, View · Advance/Schedule · Reject; requisition filter + search. Candidates stays the full list | #54 | yes | browser: Awaiting decision 11, Past SLA 539, New 498; rows + actions render |
+
+## 13 Dec (evening) — Novi retest list + follow-ups
+| # | Item | Fix | PR | Live | Verified |
+|---|---|---|---|---|---|
+| 1 | Booked 10:00 AM saved as 10:00 PM | datetime box (hidden AM/PM) → date picker + time list "10:00 AM"; out-of-hours warning | #56 | yes | browser (Preeti Iyer's reschedule form shows 10:00 PM + warning). Preeti's R1 (21 Dec 22:00) still to be rebooked by the team |
+| 2 | No emails | +candidates/+staff addresses were rejected by Resend sandbox (403, only the account's exact address allowed). Back to exact address; Candidate/Staff/Partner is a subject tag | #56 + solenis-stage-and-email-fix.sql | yes | DB: 11 of 11 emails today sent |
+| 3 | Picking a slot doesn't fill date/time | slot pick fills the form | #56 | yes | typecheck only |
+| 4 | Slots don't refresh | re-run on round/duration/panel change | #56 | yes | typecheck only |
+| 5 | 6 AP candidates booked but Shortlisted | data: from my 8 Dec seed script (no stage sync) → Panel interview | script | yes | DB |
+| 6 | Anika Raghavan at Recruiter review | data: booked, then the old panel Advance (fixed #50) moved her back → Panel interview | script | yes | DB |
+| — | Missing info hangs | page rendered every row (9 MB HTML); now 50 per page with Previous/Next | fix/missing-info-paging (8ef9781) | pending push | typecheck |
+
+Resend is in sandbox: it can only deliver to hireops.poc@gmail.com. Real recipients need the domain verified (DNS) in Resend.
+Recommended test data for Novi: JR-260452 Accounts Payable Analyst (391 candidates, comp band, HM1, 1-round plan); panellists with availability: Hiring Manager 1/2, Panellist 1/2, Maneesh Gupta, Raghu Mehra, Seshu Kumar M, Suman Lakkimsetty.

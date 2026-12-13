@@ -146,3 +146,13 @@ The live log is **`docs/new-set/SOLENIS-FIX-TRACKER-7DEC.md`** — keep it updat
 **Data scripts added:** `solenis-dup-workday-reqs.sql` (applied), `solenis-scheduling-defaults.sql` (applied).
 
 **Open:** "schedule form closed on its own" — not reproduced; ask the tester for the screen and last click.
+
+
+## 10. Update — 13 Dec evening (PR #56 + follow-ups)
+
+- **Email (important):** the Resend account is in **sandbox** — it only delivers to `hireops.poc@gmail.com`. The pilot redirect must send to that exact address (no `+tags`, they get 403). Candidate / Staff / Partner copies are distinguished by a subject prefix `[Candidate · To: …]` (`packages/notifications/src/redirect.ts`, `pilotCopyLabel`). Real recipients need the domain verified in Resend.
+- **Schedule form:** date picker + 15-minute time list labelled AM/PM (`InterviewScheduleSection.tsx`, `TIME_OPTIONS`), out-of-hours warning. "Find common slots": picking one slot fills the form; changing round/duration/panel re-runs the search (`SlotFinder.tsx`).
+- **Booking moves the stage** only when booked through the app (`syncStageForRound`). Interviews inserted by SQL scripts must also update `applications.current_stage` (my 8 Dec script didn't — fixed by `solenis-stage-and-email-fix.sql`).
+- **Missing info** is paged (50/page; `listMissingInfo` takes offset/limit and returns `total`).
+- **Data for testers:** use JR-260452 Accounts Payable Analyst; see the tracker for which panellists have availability.
+- **Open:** Preeti Iyer's Round 1 is booked for 21 Dec 22:00 (a pre-fix AM/PM slip) — the team should reschedule it.

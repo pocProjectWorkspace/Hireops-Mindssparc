@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Badge,
@@ -39,6 +39,9 @@ const STATUS_TONE: Record<MissingInfoStatus, "neutral" | "warning" | "info" | "s
   dismissed: "neutral",
 };
 
+/** Rows per page — the page used to render every row and froze the browser. */
+const PAGE_SIZE = 50;
+
 function fmtDate(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -50,15 +53,19 @@ export function MissingInfoClient({ initial }: { initial: ListMissingInfoOutput 
   const [status, setStatus] = useState<MissingInfoStatus | "">("");
   const [search, setSearch] = useState("");
   const [drawerAppId, setDrawerAppId] = useState<string | null>(null);
+  const [offset, setOffset] = useState(0);
 
   const input = useMemo(
     () => ({
       ...(status ? { status } : {}),
       ...(search.trim() ? { search: search.trim() } : {}),
+      offset,
+      limit: PAGE_SIZE,
     }),
-    [status, search],
+    [status, search, offset],
   );
-  const isDefault = !status && !search.trim();
+  useEffect(() => setOffset(0), [status, search]);
+  const isDefault = !status && !search.trim() && offset === 0;
 
   const query = trpc.listMissingInfo.useQuery(input, {
     initialData: isDefault ? initial : undefined,
@@ -112,7 +119,9 @@ export function MissingInfoClient({ initial }: { initial: ListMissingInfoOutput 
         <h2 className="text-lg font-semibold tracking-tight text-neutral-900">
           Missing Info Tracker
         </h2>
-        <Badge tone="neutral">{data.rows.length} items</Badge>
+        <Badge tone="neutral">
+          {(data.total ?? data.rows.length).toLocaleString("en-IN")} items
+        </Badge>
       </div>
       <p className="mb-5 text-sm text-neutral-500">
         Missing info is flagged honestly. Hard gates are deterministic stage-gates, never a
@@ -286,6 +295,30 @@ export function MissingInfoClient({ initial }: { initial: ListMissingInfoOutput 
           </Tbody>
         </TableShell>
       )}
+      {(data.total ?? 0) > PAGE_SIZE ? (
+        <div className="mt-3 flex items-center justify-end gap-2 text-sm text-neutral-600">
+          <span>
+            {offset + 1}–{Math.min(offset + PAGE_SIZE, data.total ?? 0)} of{" "}
+            {(data.total ?? 0).toLocaleString("en-IN")}
+          </span>
+          <button
+            type="button"
+            disabled={offset === 0}
+            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            className="rounded-button border border-neutral-300 px-3 py-1 disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={offset + PAGE_SIZE >= (data.total ?? 0)}
+            onClick={() => setOffset(offset + PAGE_SIZE)}
+            className="rounded-button border border-neutral-300 px-3 py-1 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      ) : null}
 
       <RecruiterBriefDrawer applicationId={drawerAppId} onClose={() => setDrawerAppId(null)} />
     </PageContainer>

@@ -43,7 +43,7 @@ export default async function MissingInfoPage() {
   }
 
   const caller = createServerTRPCCaller(session);
-  const initial = await caller.listMissingInfo({});
+  const initial = await caller.listMissingInfo({ offset: 0, limit: 50 });
 
   return (
     <AppShell

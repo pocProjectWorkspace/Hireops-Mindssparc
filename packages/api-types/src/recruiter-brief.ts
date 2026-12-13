@@ -93,11 +93,15 @@ export const listMissingInfoInputSchema = z.object({
   status: missingInfoStatusSchema.optional(),
   fieldKey: z.string().optional(),
   search: z.string().optional(),
+  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
 });
 export type ListMissingInfoInput = z.infer<typeof listMissingInfoInputSchema>;
 
 export const listMissingInfoOutputSchema = z.object({
   stats: missingInfoStatsSchema,
+  /** Rows matching the filters across all pages. */
+  total: z.number().int().optional(),
   rows: z.array(missingInfoRowSchema),
 });
 export type ListMissingInfoOutput = z.infer<typeof listMissingInfoOutputSchema>;
