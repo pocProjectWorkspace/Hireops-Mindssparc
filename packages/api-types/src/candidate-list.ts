@@ -74,6 +74,9 @@ export const candidateListFilterSchema = applicationFactFiltersSchema.extend({
   requisitionId: z.string().uuid().optional(),
   /** Only applications past their stage's SLA (the former Triage hot zone). */
   pastSlaOnly: z.boolean().optional(),
+  /** Triage — an interview round is done and nothing further is booked: the
+   * candidate is waiting on a decision. */
+  awaitingDecision: z.boolean().optional(),
 });
 export type CandidateListFilter = z.infer<typeof candidateListFilterSchema>;
 

@@ -1,7 +1,10 @@
-import { redirect } from "next/navigation";
 import { requireAuth, sessionCan, sessionUserChip } from "@/lib/auth";
 import { RoleNotice } from "@/components/nav/RoleNotice";
 import { AppShell } from "@/components/nav/AppShell";
+import { createServerTRPCCaller } from "@/lib/trpc-server";
+import { UndoToastProvider } from "@/components/triage/UndoToastProvider";
+import { CandidateDetailDrawer } from "@/components/triage/CandidateDetailDrawer";
+import { TriageQueue } from "@/components/triage/TriageQueue";
 
 export const dynamic = "force-dynamic"; // Auth-gated + reads searchParams.
 
@@ -47,12 +50,46 @@ export default async function TriagePage({
       </AppShell>
     );
   }
-  // Triage is now a shortcut into the single Candidates view (requisition ID,
-  // candidate ID, AI score, role, stage — all filterable), opened on the
-  // candidates past their stage SLA. A drawer deep link is carried over.
-  const sp = await searchParams;
-  const q = new URLSearchParams({ view: "sla" });
-  if (sp.candidateId) q.set("candidateId", sp.candidateId);
-  if (sp.applicationId) q.set("applicationId", sp.applicationId);
-  redirect(`/candidates?${q.toString()}`);
+  // Triage — the recruiter's work queue (Awaiting decision / Past SLA / New
+  // applications), with one-click actions. Counts land server-rendered.
+  void (await searchParams);
+  const caller = createServerTRPCCaller(session);
+  const [decision, sla, fresh, reqs] = await Promise.all([
+    caller.listCandidatesByRequisition({ awaitingDecision: true, page: { offset: 0, limit: 1 } }),
+    caller.listCandidatesByRequisition({ pastSlaOnly: true, page: { offset: 0, limit: 1 } }),
+    caller.listCandidatesByRequisition({
+      stage: "application_received",
+      page: { offset: 0, limit: 1 },
+    }),
+    caller.listMyRequisitionsV2({ limit: 200 }).catch(() => ({ rows: [] })),
+  ]);
+  const requisitionOptions = reqs.rows
+    .filter((r) => r.status !== "cancelled")
+    .map((r) => ({
+      id: r.id,
+      label: `${r.displayRef ? `${r.displayRef} · ` : ""}${r.title ?? "Untitled role"}`,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+  return (
+    <UndoToastProvider>
+      <AppShell
+        title="Triage"
+        isAdmin={session.roles.includes("admin")}
+        roles={session.roles}
+        active="triage"
+        user={sessionUserChip(session)}
+      >
+        <TriageQueue
+          initialCounts={{
+            decision: decision.page.total,
+            sla: sla.page.total,
+            new: fresh.page.total,
+          }}
+          requisitionOptions={requisitionOptions}
+        />
+        <CandidateDetailDrawer />
+      </AppShell>
+    </UndoToastProvider>
+  );
 }

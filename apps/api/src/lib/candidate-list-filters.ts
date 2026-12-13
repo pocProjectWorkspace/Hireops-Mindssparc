@@ -130,7 +130,7 @@ export function candidateListConditions(
     slaThresholds?: Record<string, number | null>;
   } = {},
 ): { conditions: SQL[]; compFilterIgnored: boolean } {
-  const { search, stage, source, requisitionId, pastSlaOnly, ...facts } = filter;
+  const { search, stage, source, requisitionId, pastSlaOnly, awaitingDecision, ...facts } = filter;
   const { applied, compFilterIgnored } = resolveFactFilters(facts, viewer);
   const conditions: SQL[] = [];
   if (requisitionId && opts.includeRequisition !== false) {
@@ -141,6 +141,13 @@ export function candidateListConditions(
   const s = searchCondition(search);
   if (s) conditions.push(s);
   if (pastSlaOnly && opts.slaThresholds) conditions.push(pastSlaCondition(opts.slaThresholds));
+  if (awaitingDecision) {
+    conditions.push(sql`(${applications.currentStage} IN ('tech_interview', 'hr_round')
+      AND EXISTS (SELECT 1 FROM public.interviews i
+                   WHERE i.application_id = ${applications.id} AND i.status = 'completed')
+      AND NOT EXISTS (SELECT 1 FROM public.interviews i
+                   WHERE i.application_id = ${applications.id} AND i.status = 'scheduled'))`);
+  }
   conditions.push(...factFilterConditions(applied));
   return { conditions, compFilterIgnored };
 }

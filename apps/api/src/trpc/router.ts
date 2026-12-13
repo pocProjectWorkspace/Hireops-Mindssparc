@@ -25628,6 +25628,7 @@ export const appRouter = router({
           appliedAt: r.appliedAt.toISOString(),
           stage: r.stage,
           stageEnteredAt: r.stageEnteredAt.toISOString(),
+          slaHours: (slaThresholds as Record<string, number | null>)[r.stage] ?? null,
           ...presentAiScore(r.aiScore, scoreVisible),
           aiScoreExplanation: presentScoreExplanation(r.aiScoreExplanation, scoreVisible),
           yearsOfExperience: r.yearsOfExperience === null ? null : Number(r.yearsOfExperience),
