@@ -67,7 +67,8 @@ export function RequisitionsListV2({
       return (
         (r.title ?? "").toLowerCase().includes(q) ||
         (r.department ?? "").toLowerCase().includes(q) ||
-        r.id.toLowerCase().includes(q)
+        r.id.toLowerCase().includes(q) ||
+        (r.displayRef ?? "").toLowerCase().includes(q)
       );
     });
   }, [rows, search, status]);
@@ -94,7 +95,7 @@ export function RequisitionsListV2({
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search role, department, or ID…"
+          placeholder="Search requisition ID, role or department…"
           className="h-9 w-full max-w-xs rounded-md border border-neutral-300 px-3 text-sm text-neutral-800 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
         />
         <select
@@ -143,8 +144,8 @@ export function RequisitionsListV2({
           <Tbody>
             {filtered.map((r) => (
               <Tr key={r.id}>
-                <Td label="Req ID" className="font-mono text-xs text-neutral-500">
-                  {r.id.slice(0, 8)}
+                <Td label="Req ID" className="font-mono text-xs text-neutral-700">
+                  {r.displayRef ?? r.id.slice(0, 8)}
                 </Td>
                 <Td label="Role" className="font-medium text-neutral-900">
                   <span className="flex items-center gap-2">
