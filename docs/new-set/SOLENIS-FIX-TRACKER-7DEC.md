@@ -180,3 +180,4 @@ Needs a decision, not code: N-32 multi-level approval chains (feature build), N-
 | Schedule form closed once | not reproduced | — | — | need steps |
 
 Note: only 8 panellists have published availability; with the new default, slot finding needs every panellist on the interview to have set availability.
+| Triage as work queue (user decision, option B) | /triage is its own screen again: tabs Awaiting decision / Past SLA / New applications with counts; rows show candidate ID, requisition ID + role, stage, AI score, time past SLA, View · Advance/Schedule · Reject; requisition filter + search. Candidates stays the full list | #54 | yes | browser: Awaiting decision 11, Past SLA 539, New 498; rows + actions render |
