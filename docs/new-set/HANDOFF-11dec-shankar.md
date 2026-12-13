@@ -135,7 +135,7 @@ The live log is **`docs/new-set/SOLENIS-FIX-TRACKER-7DEC.md`** — keep it updat
 
 **Product changes:**
 - **Requisition ID** everywhere = the Workday ID token (`JR-…`, `R00…`; some exports carry "R0024651 Title (Open)" — only the first token is used), else `REQ-XXXXXX` (md5 of the id). Helper: `apps/api/src/lib/requisition-ref.ts` (SQL + TS) and `apps/internal-portal/src/lib/requisition-ref.ts` (browser md5). Candidates search matches it.
-- **Triage** now redirects to `/candidates?view=sla` (new "Past SLA only" filter). The old Triage components remain in the code but are unused.
+- **Triage** (PR #54) is the recruiter's work queue: `components/triage/TriageQueue.tsx` with tabs Awaiting decision (`awaitingDecision` filter: interview stage, a completed round, nothing scheduled) / Past SLA (`pastSlaOnly`) / New applications, each row reusing Candidates' `RowActions`. Candidates stays the full list (it also has "Past SLA only"). The old HotZone/MomentumFeed components are unused.
 - **Advance** into the interview stage now schedules instead (row button reads "Schedule"; candidate panel opens the schedule form). The API refuses a forward move into `tech_interview` with no booked round — expect bulk moves to list such rows as skipped.
 - **Workday re-import** matches on the ID token (`workdayIdToken` in router.ts), so the duplicate problem can't recur.
 - **Pilot email redirect** tags by recipient: `hireops.poc+candidates@`, `+staff@`, `+partners@` (`packages/notifications/src/redirect.ts`).
