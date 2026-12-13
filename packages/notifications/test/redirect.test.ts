@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RedirectingEmailProvider, redirectMessage } from "../src/redirect";
+import { redirectAddressFor, RedirectingEmailProvider, redirectMessage } from "../src/redirect";
 import type { EmailMessage, EmailProvider, EmailSendResult } from "../src/types";
 
 const msg: EmailMessage = {
@@ -15,7 +15,7 @@ const msg: EmailMessage = {
 describe("redirectMessage", () => {
   it("sends to the redirect mailbox and keeps the intended recipient visible", () => {
     const out = redirectMessage(msg, "qa@example.org");
-    expect(out.to).toBe("qa@example.org");
+    expect(out.to).toBe("qa+staff@example.org");
     expect(out.subject).toBe("[To: candidate@example.com] Your interview");
     expect(out.html).toContain("<body><div");
     expect(out.html).toContain("candidate@example.com");
@@ -47,6 +47,26 @@ describe("RedirectingEmailProvider", () => {
     const p = new RedirectingEmailProvider(inner, "qa@example.org");
     const res = await p.send(msg);
     expect(res.providerMessageId).toBe("id-1");
-    expect(sent[0]?.to).toBe("qa@example.org");
+    expect(sent[0]?.to).toBe("qa+staff@example.org");
+  });
+});
+
+describe("redirectAddressFor — candidate vs staff copies (one inbox)", () => {
+  it("tags candidate, partner and staff copies", () => {
+    expect(redirectAddressFor("hireops.poc@gmail.com", "candidate")).toBe(
+      "hireops.poc+candidates@gmail.com",
+    );
+    expect(redirectAddressFor("hireops.poc@gmail.com", "partner")).toBe(
+      "hireops.poc+partners@gmail.com",
+    );
+    expect(redirectAddressFor("hireops.poc@gmail.com", "panelist")).toBe(
+      "hireops.poc+staff@gmail.com",
+    );
+    expect(redirectAddressFor("hireops.poc@gmail.com", "recruiter")).toBe(
+      "hireops.poc+staff@gmail.com",
+    );
+  });
+  it("leaves an address that already has a +tag alone", () => {
+    expect(redirectAddressFor("box+qa@x.com", "candidate")).toBe("box+qa@x.com");
   });
 });

@@ -119,6 +119,9 @@ export interface EmailMessage {
   tenantId: string;
   /** Back-reference to the notification_outbox row that drove this send. */
   outboxId: string | null;
+  /** Who the email is for (candidate / panelist / recruiter …) — lets the
+   * pilot redirect split candidate and staff copies. */
+  recipientType?: string;
 }
 
 export interface EmailSendResult {

@@ -163,6 +163,7 @@ export async function drainOutboxOnce(opts: DispatcherOpts): Promise<{
         templateKey: row.template_key as TemplateKey,
         tenantId: row.tenant_id,
         outboxId: row.id,
+        recipientType: row.recipient_type,
       });
       await poolSql`
         UPDATE public.notification_outbox

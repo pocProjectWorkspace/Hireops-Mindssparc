@@ -6490,6 +6490,8 @@ export const listPanelSetupRequisitionsInputSchema = z.object({
 });
 export const panelSetupRequisitionRowSchema = z.object({
   requisitionId: z.string().uuid(),
+  /** Workday ID (JR-…, R00…) or REQ-XXXXXX. */
+  requisitionRef: z.string().optional(),
   title: z.string().nullable(),
   department: z.string().nullable(),
   status: z.string(),

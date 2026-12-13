@@ -28,6 +28,25 @@ export class RedirectingEmailProvider implements EmailProvider {
   }
 }
 
+/**
+ * The pilot mailbox for this recipient, using plus-addressing so candidate and
+ * staff copies land in the SAME inbox but are told apart (To line, filters):
+ *   candidate → box+candidates@…, partner → box+partners@…, everyone else
+ *   (panellists, recruiters, hiring managers, HR) → box+staff@….
+ * An address that already has a "+tag", or no "@", is used as-is.
+ */
+export function redirectAddressFor(redirectTo: string, recipientType?: string): string {
+  const at = redirectTo.lastIndexOf("@");
+  if (at <= 0 || redirectTo.slice(0, at).includes("+")) return redirectTo;
+  const tag =
+    recipientType === "candidate"
+      ? "candidates"
+      : recipientType === "partner"
+        ? "partners"
+        : "staff";
+  return `${redirectTo.slice(0, at)}+${tag}${redirectTo.slice(at)}`;
+}
+
 export function redirectMessage(msg: EmailMessage, redirectTo: string): EmailMessage {
   const intended = msg.to;
   const note = `Pilot copy. In production this email goes to ${intended} (${msg.templateKey}).`;
@@ -40,7 +59,7 @@ export function redirectMessage(msg: EmailMessage, redirectTo: string): EmailMes
     )})</span>.</div>`;
   return {
     ...msg,
-    to: redirectTo,
+    to: redirectAddressFor(redirectTo, msg.recipientType),
     subject: `[To: ${intended}] ${msg.subject}`,
     html: injectBanner(msg.html, banner),
     text: `${note}\n\n${msg.text}`,
