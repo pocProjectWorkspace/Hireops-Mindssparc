@@ -25202,6 +25202,7 @@ export const appRouter = router({
       const reqRows = await db
         .select({
           requisitionId: requisitions.id,
+          requisitionRef: requisitionRefSql(requisitions.id),
           title: positions.title,
           department: businessUnits.name,
           status: requisitions.status,
@@ -25249,6 +25250,7 @@ export const appRouter = router({
           const agg = planByReq.get(r.requisitionId);
           return {
             requisitionId: r.requisitionId,
+            requisitionRef: r.requisitionRef,
             title: r.title ?? null,
             department: r.department ?? null,
             status: r.status,

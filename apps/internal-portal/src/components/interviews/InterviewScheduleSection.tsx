@@ -34,6 +34,9 @@ interface Props {
   openScheduleSignal?: number;
 }
 
+/** Sentinel for the lead picker's "No lead" option (Select values can't be ""). */
+const NO_LEAD = "__none__";
+
 const MODE_LABEL: Record<string, string> = {
   video: "Video",
   onsite: "On-site",
@@ -374,7 +377,9 @@ function ScheduleForm({
   }
   function togglePanel(id: string) {
     setPanel((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-    if (lead && !panel.includes(lead)) setLead("");
+    // Removing the lead from the panel clears the lead (it read the stale panel
+    // before, so the removed person stayed lead).
+    if (id === lead && panel.includes(id)) setLead("");
   }
 
   const canSubmit = start.length > 0 && panel.length >= 1;
@@ -489,10 +494,13 @@ function ScheduleForm({
       {panel.length > 0 ? (
         <Select
           label="Lead (optional)"
-          placeholder="No lead"
-          options={panel.map((id) => ({ value: id, label: memberLabel.get(id) ?? id }))}
-          value={lead}
-          onValueChange={setLead}
+          // "No lead" is a real option, so a chosen lead can be removed again.
+          options={[
+            { value: NO_LEAD, label: "No lead" },
+            ...panel.map((id) => ({ value: id, label: memberLabel.get(id) ?? id })),
+          ]}
+          value={lead || NO_LEAD}
+          onValueChange={(v) => setLead(v === NO_LEAD ? "" : v)}
         />
       ) : null}
       {interviewMode !== "ai_async" ? (

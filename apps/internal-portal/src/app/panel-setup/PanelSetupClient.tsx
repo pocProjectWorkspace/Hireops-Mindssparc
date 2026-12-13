@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ListPanelSetupRequisitionsOutput, GetPanelSetupOutput } from "@hireops/api-types";
 import { Badge, Card, EmptyState } from "@/components/ui";
 import { PageContainer } from "@/components/nav/PageContainer";
@@ -25,7 +25,20 @@ export function PanelSetupClient({ initial }: { initial: ListPanelSetupRequisiti
     { limit: 100 },
     { initialData: initial, refetchOnWindowFocus: false, staleTime: 5_000 },
   );
-  const rows = query.data?.rows ?? initial.rows;
+  const allRows = query.data?.rows ?? initial.rows;
+  // Solenis feedback — find a role without scrolling: search by requisition ID,
+  // role or department.
+  const [search, setSearch] = useState("");
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allRows;
+    return allRows.filter(
+      (r) =>
+        (r.requisitionRef ?? "").toLowerCase().includes(q) ||
+        (r.title ?? "").toLowerCase().includes(q) ||
+        (r.department ?? "").toLowerCase().includes(q),
+    );
+  }, [allRows, search]);
 
   const [selected, setSelected] = useState<string | null>(rows[0]?.requisitionId ?? null);
   useEffect(() => {
@@ -33,7 +46,7 @@ export function PanelSetupClient({ initial }: { initial: ListPanelSetupRequisiti
     if (selected === null && first) setSelected(first.requisitionId);
   }, [rows, selected]);
 
-  if (rows.length === 0) {
+  if (allRows.length === 0) {
     return (
       <PageContainer>
         <EmptyState
@@ -50,6 +63,17 @@ export function PanelSetupClient({ initial }: { initial: ListPanelSetupRequisiti
         <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
           Your requisitions
         </p>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.currentTarget.value)}
+          placeholder="Search requisition ID or role…"
+          aria-label="Search requisitions"
+          className="h-9 w-full rounded-button border border-neutral-300 bg-white px-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+        />
+        {rows.length === 0 ? (
+          <p className="px-1 text-xs text-neutral-500">No requisitions match.</p>
+        ) : null}
         {rows.map((r) => (
           <ReqCard
             key={r.requisitionId}
@@ -78,6 +102,9 @@ function ReqCard({ row, active, onClick }: { row: ReqRow; active: boolean; onCli
       }`}
       aria-current={active ? "true" : undefined}
     >
+      {row.requisitionRef ? (
+        <p className="font-mono text-[11px] text-neutral-500">{row.requisitionRef}</p>
+      ) : null}
       <p className="truncate text-sm font-medium text-neutral-900">
         {row.title ?? "Untitled role"}
       </p>
