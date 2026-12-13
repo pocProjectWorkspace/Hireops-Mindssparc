@@ -26237,7 +26237,11 @@ export const appRouter = router({
           else if (r.status === "verified") stats.verified += 1;
         }
 
-        return { stats, rows: filtered };
+        // The page rendered every row at once (thousands → a 9 MB page that froze
+        // the browser). Return one page; the total drives the pager.
+        const offset = input.offset ?? 0;
+        const limit = input.limit ?? 50;
+        return { stats, total: filtered.length, rows: filtered.slice(offset, offset + limit) };
       });
     }),
 
