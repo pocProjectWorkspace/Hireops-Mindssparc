@@ -162,3 +162,21 @@ Needs a decision, not code: N-32 multi-level approval chains (feature build), N-
 | (update) Batch 2 triage | D-24, D-25, N-18, N-28, N-29, worker recovery | #46 | both projects | deployed |
 
 11 Dec: N-38 / N-39 applied (solenis-admin-config.sql): 9 sources configured (bulk upload, WhatsApp, TalentBridge added; notes rewritten), 4 applicability rules (interview loop + scorecard by business unit). N-32 ON HOLD (user). N-40 deferred (user).
+
+## 13 Dec — Solenis UI & performance feedback (Lakshmi / Novi)
+| Item | Fix | PR | Live | Verified |
+|---|---|---|---|---|
+| Slow pages | API + workers moved to Railway **Singapore** (was us-west2); both Solenis Vercel portals' functions → **sin1**; tenant context set in 1 statement instead of 8 | settings + #48 | yes | DB round trip 176 ms → 3 ms; Requisitions 9.3 s → 0.4 s, Candidates 0.5 s, Interviews/Panel setup 0.3 s |
+| No requisition ID filter / JR search | One Requisition ID = Workday ID token (JR-…, R00…) else REQ-XXXXXX; shown on Requisitions table + cards, requisition page, Candidates groups/picker, Panel setup; Candidates search matches it | #48, #49, #50 | yes | browser: JR-260452 → 391 candidates |
+| Triage vs Candidates | Candidates is the single view; "Past SLA only" filter; /triage redirects to /candidates?view=sla | #48 | yes | browser |
+| Advance skips Round 1 | Row Advance on shortlisted → "Schedule" (opens panel with form on next unheld round); panel Advance uses real next stage (was always Recruiter review); API refuses forward move into interview stage with no round booked | #50 | yes | typecheck; not clicked through |
+| Duplicate Workday reqs | importer matches on ID token; 4 duplicates cancelled (solenis-dup-workday-reqs.sql) | #50 + script | yes | DB: 52 unique active IDs |
+| Panel setup search | search box + requisition ID on cards | #51 | yes | browser |
+| Lead panellist not removable | "No lead" option; removing lead from panel clears it | #51 | yes | typecheck |
+| One inbox for all emails | redirect tags hireops.poc@gmail.com: +candidates / +staff / +partners | #51 | yes | 6 unit tests |
+| Scheduling defaults | unset availability = busy; hours 09:00–18:00 (solenis-scheduling-defaults.sql) | data | yes | DB verified |
+| Terminology | Requisition approvals, Job descriptions, "JD" spelled out, "Untitled role" | #52 | yes | browser (menu) |
+| Admin menu overwhelming | collapsible groups; Recruiting/Requisitions/Interview panel open by default, rest collapsed; remembered per browser | #52 | yes | browser |
+| Schedule form closed once | not reproduced | — | — | need steps |
+
+Note: only 8 panellists have published availability; with the new default, slot finding needs every panellist on the interview to have set availability.
