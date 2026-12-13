@@ -5209,6 +5209,7 @@ export const appRouter = router({
           application: appRow
             ? {
                 id: appRow.id,
+                currentStage: appRow.currentStage,
                 ...presentAiScore(appRow.aiScore, scoreVisible),
                 aiScoreExplanation: presentScoreExplanation(
                   appRow.aiScoreExplanation ?? null,
@@ -5868,7 +5869,7 @@ export const appRouter = router({
             continue;
           }
           const title = row.jobPostingTitle;
-          const existing = imported.get(jrId);
+          const existing = imported.get(workdayIdToken(jrId));
           if (existing) {
             results.push({
               jobRequisitionId: jrId,
@@ -5964,7 +5965,7 @@ export const appRouter = router({
                 ...(input.file ? { workdayExportFileName: input.file.fileName } : {}),
               },
             });
-            imported.set(jrId, created.requisitionId);
+            imported.set(workdayIdToken(jrId), created.requisitionId);
 
             // Seed the draft JD from the row (same sections shape the
             // wizard's JD editor writes) and its skills.
@@ -31939,6 +31940,31 @@ async function transitionApplicationStage(
     }
   }
 
+  // Solenis feedback — "Advance" moved a candidate into the interview stage with
+  // no interview booked, so Round 1 was silently skipped. Entering the
+  // interview stage FORWARD needs a booked (or held) round; booking one moves
+  // the candidate there itself (syncStageForRound). Bulk moves report this as
+  // a skipped row with the reason.
+  if (
+    targetStage === "tech_interview" &&
+    STAGE_ORDER_INDEX[targetStage] > STAGE_ORDER_INDEX[app.currentStage]
+  ) {
+    const [booked] = await db
+      .select({ id: interviews.id })
+      .from(interviews)
+      .where(
+        and(eq(interviews.applicationId, applicationId), dsql`${interviews.status} <> 'cancelled'`),
+      )
+      .limit(1);
+    if (!booked) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message:
+          "Schedule the first interview round instead: the candidate moves to the interview stage when it is booked.",
+      });
+    }
+  }
+
   const membershipId = await resolveActorMembership(db, ctx);
 
   const [tx] = await db
@@ -32817,9 +32843,20 @@ async function loadWorkdayImportedMap(
     .orderBy(asc(requisitionStateTransitions.transitionedAt));
   const out = new Map<string, string>();
   for (const r of rows) {
-    if (r.jrId && !out.has(r.jrId)) out.set(r.jrId, r.requisitionId);
+    const key = r.jrId ? workdayIdToken(r.jrId) : "";
+    if (key && !out.has(key)) out.set(key, r.requisitionId);
   }
   return out;
+}
+
+/**
+ * The Workday requisition ID without trailing text: some exports put
+ * "R0024651 Product Coordinator I (Open)" in the ID column, which made a
+ * second import of the same requisition look new (4 duplicates on 10 Dec).
+ * Used for the "already imported" match only — stored values are unchanged.
+ */
+function workdayIdToken(id: string): string {
+  return id.trim().split(/\s+/)[0] ?? "";
 }
 
 /** Rows per batch in importWorkdayRequisitions (one clash query per batch). */
@@ -32888,7 +32925,12 @@ async function buildWorkdayImportPreview(
     : null;
   const imported = await loadWorkdayImportedMap(db, tenantId);
   const rows = src.rows.map((r) =>
-    buildWorkdayPreviewRow(r, lookups, callerName, imported.get(r.jobRequisitionId) ?? null),
+    buildWorkdayPreviewRow(
+      r,
+      lookups,
+      callerName,
+      imported.get(workdayIdToken(r.jobRequisitionId)) ?? null,
+    ),
   );
   const pending = rows.filter((r) => !r.alreadyImported);
   return {

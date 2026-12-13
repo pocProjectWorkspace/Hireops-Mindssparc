@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Input, Select } from "@hireops/ui";
 import { Badge } from "@/components/ui";
@@ -29,6 +29,9 @@ import { formatSlot } from "@/components/scheduling/slot-format";
 
 interface Props {
   applicationId: string;
+  /** Bumped by the candidate panel's "Schedule interview" (Advance into the
+   * interview stage) — opens the form on the next round not yet held. */
+  openScheduleSignal?: number;
 }
 
 const MODE_LABEL: Record<string, string> = {
@@ -55,13 +58,21 @@ function initialMode(planMode: string | undefined): InterviewMode {
   return MODE_OPTIONS.some((o) => o.value === planMode) ? (planMode as InterviewMode) : "video";
 }
 
-export function InterviewScheduleSection({ applicationId }: Props) {
+export function InterviewScheduleSection({ applicationId, openScheduleSignal = 0 }: Props) {
   const queryClient = useQueryClient();
   const plan = trpc.getInterviewPlan.useQuery({ applicationId });
   const list = trpc.listInterviewsByApplication.useQuery({ applicationId });
   const members = trpc.listTenantMemberships.useQuery(undefined);
   const [showForm, setShowForm] = useState(false);
   const [rescheduleRound, setRescheduleRound] = useState<number | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (openScheduleSignal > 0) {
+      setRescheduleRound(null);
+      setShowForm(true);
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [openScheduleSignal]);
   const [rescheduleFrom, setRescheduleFrom] = useState<CurrentBooking | null>(null);
 
   const offers = trpc.listSlotOffersByApplication.useQuery({ applicationId });
@@ -86,7 +97,7 @@ export function InterviewScheduleSection({ applicationId }: Props) {
   const planRounds = plan.data?.rounds ?? [];
 
   return (
-    <section className="rounded-lg border border-neutral-200 bg-white p-4">
+    <section ref={sectionRef} className="rounded-lg border border-neutral-200 bg-white p-4">
       <header className="mb-3 flex items-center justify-between">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
           Interviews

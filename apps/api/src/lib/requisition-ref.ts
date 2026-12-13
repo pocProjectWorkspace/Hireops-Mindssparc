@@ -13,7 +13,9 @@ import { sql, type SQL, type AnyColumn } from "drizzle-orm";
 /** SQL expression for the requisition ID of the requisition whose id is `idCol`. */
 export function requisitionRefSql(idCol: AnyColumn | SQL): SQL<string> {
   return sql<string>`COALESCE(
-    (SELECT t.metadata->>'workdayJobRequisitionId'
+    -- Only the ID token: some Workday exports put "R0024651 Product
+    -- Coordinator I (Open)" in the ID column.
+    (SELECT split_part(btrim(t.metadata->>'workdayJobRequisitionId'), ' ', 1)
        FROM public.requisition_state_transitions t
       WHERE t.requisition_id = ${idCol}
         AND t.metadata ? 'workdayJobRequisitionId'

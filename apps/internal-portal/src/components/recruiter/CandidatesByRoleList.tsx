@@ -131,7 +131,15 @@ const SOURCE_OPTIONS: ApplicationSource[] = [
   "bulk_upload",
 ];
 
-function RowActions({ row, onOpen }: { row: Row; onOpen: () => void }) {
+function RowActions({
+  row,
+  onOpen,
+  onSchedule,
+}: {
+  row: Row;
+  onOpen: () => void;
+  onSchedule: () => void;
+}) {
   const stageLabel = useApplicationStageLabel();
   const utils = trpc.useUtils();
   const { show } = useUndoToast();
@@ -184,13 +192,26 @@ function RowActions({ row, onOpen }: { row: Row; onOpen: () => void }) {
       <button
         type="button"
         disabled={!next || terminal || busy}
-        onClick={() =>
-          next && advance.mutate({ applicationId: row.applicationId, targetStage: next })
-        }
+        onClick={() => {
+          if (!next) return;
+          // Into the interview stage = schedule the next round (booking it
+          // moves the candidate); a bare stage move skipped Round 1.
+          if (next === "tech_interview") {
+            onSchedule();
+            return;
+          }
+          advance.mutate({ applicationId: row.applicationId, targetStage: next });
+        }}
         className="rounded-button px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-        title={next ? `Advance to ${stageLabel(next)}` : "No further stage"}
+        title={
+          next === "tech_interview"
+            ? "Schedule the next interview round"
+            : next
+              ? `Advance to ${stageLabel(next)}`
+              : "No further stage"
+        }
       >
-        Advance
+        {next === "tech_interview" ? "Schedule" : "Advance"}
       </button>
       <button
         type="button"
@@ -221,7 +242,7 @@ function GroupAccordion({
   group: Group;
   open: boolean;
   onToggle: () => void;
-  onOpenRow: (ids: { candidateId: string; applicationId: string }) => void;
+  onOpenRow: (ids: { candidateId: string; applicationId: string; schedule?: boolean }) => void;
   selectedCandidateId: string | null;
   sourceLabels?: Record<string, string>;
   provenanceByApplicationId: Map<string, IrisProvenanceRow>;
@@ -383,6 +404,13 @@ function GroupAccordion({
                           onOpenRow({
                             candidateId: row.candidateId,
                             applicationId: row.applicationId,
+                          })
+                        }
+                        onSchedule={() =>
+                          onOpenRow({
+                            candidateId: row.candidateId,
+                            applicationId: row.applicationId,
+                            schedule: true,
                           })
                         }
                       />

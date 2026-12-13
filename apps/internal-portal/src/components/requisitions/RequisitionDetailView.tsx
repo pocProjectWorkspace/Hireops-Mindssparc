@@ -216,7 +216,8 @@ export function RequisitionDetailView({
             <div className="flex items-center gap-2">
               {/* The requisition ID Solenis track everything by. */}
               <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-sm text-neutral-700">
-                {r.workdayJobRequisitionId ?? fallbackRequisitionRef(requisitionId)}
+                {r.workdayJobRequisitionId?.trim().split(/\s+/)[0] ||
+                  fallbackRequisitionRef(requisitionId)}
               </span>
               <h2 className="text-lg font-semibold text-neutral-900">{r.title}</h2>
               <Badge tone={REQ_STATUS_TONE[r.status] ?? "neutral"}>{statusLabel(r.status)}</Badge>

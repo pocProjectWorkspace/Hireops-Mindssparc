@@ -30,10 +30,13 @@ export function useDrawerRouting() {
   const applicationId = searchParams.get("applicationId");
 
   const open = useCallback(
-    (ids: { candidateId: string; applicationId: string }) => {
+    (ids: { candidateId: string; applicationId: string; schedule?: boolean }) => {
       const params = new URLSearchParams(searchParams.toString());
       params.set("candidateId", ids.candidateId);
       params.set("applicationId", ids.applicationId);
+      // Open the panel with the schedule form up (Advance into the interview stage).
+      if (ids.schedule) params.set("schedule", "1");
+      else params.delete("schedule");
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
     [router, pathname, searchParams],
@@ -43,10 +46,13 @@ export function useDrawerRouting() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("candidateId");
     params.delete("applicationId");
+    params.delete("schedule");
     router.push(params.size > 0 ? `${pathname}?${params.toString()}` : pathname, {
       scroll: false,
     });
   }, [router, pathname, searchParams]);
 
-  return { candidateId, applicationId, open, close };
+  const scheduleRequested = searchParams.get("schedule") === "1";
+
+  return { candidateId, applicationId, scheduleRequested, open, close };
 }
