@@ -131,7 +131,7 @@ const SOURCE_OPTIONS: ApplicationSource[] = [
   "bulk_upload",
 ];
 
-function RowActions({
+export function RowActions({
   row,
   onOpen,
   onSchedule,

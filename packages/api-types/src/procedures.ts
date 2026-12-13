@@ -375,6 +375,8 @@ export const candidateByRequisitionRowSchema = z.object({
   appliedAt: z.string(),
   stage: applicationStageSchema,
   stageEnteredAt: z.string(),
+  /** This stage's SLA in hours (null = none) — Triage shows time past it. */
+  slaHours: z.number().nullable().optional(),
   // PC-6 / NEW-16: omitted when the tenant hides the screening score.
   aiScore: z.number().nullable().optional(),
   aiScoreExplanation: z.unknown().nullable(),
