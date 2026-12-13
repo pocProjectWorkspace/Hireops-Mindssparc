@@ -30,7 +30,7 @@ export default async function RequisitionApprovalsPage() {
   if (!allowed) {
     return (
       <AppShell
-        title="Req approvals"
+        title="Requisition approvals"
         isAdmin={isAdmin}
         roles={session.roles}
         active="requisition-approvals"
@@ -49,7 +49,7 @@ export default async function RequisitionApprovalsPage() {
 
   return (
     <AppShell
-      title="Req approvals"
+      title="Requisition approvals"
       isAdmin={isAdmin}
       roles={session.roles}
       active="requisition-approvals"

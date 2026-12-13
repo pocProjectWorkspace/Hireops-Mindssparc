@@ -26,7 +26,7 @@ const ENFORCEMENT_META: Record<
   off: {
     label: "Off",
     tone: "neutral",
-    blurb: "The gate is disabled. No JD language is flagged.",
+    blurb: "The gate is disabled. No job description language is flagged.",
   },
   warn: {
     label: "Warn",

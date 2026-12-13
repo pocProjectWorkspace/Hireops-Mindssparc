@@ -34,7 +34,7 @@ import type {
 const AI_ACTIONS: { kind: RecruiterBriefKind; label: string; why: string }[] = [
   {
     kind: "strengths_risks",
-    label: "Summarize top 3 strengths + 2 risks vs the JD",
+    label: "Summarize top 3 strengths + 2 risks vs the job description",
     why: "Quick recruiter screening reference",
   },
   {

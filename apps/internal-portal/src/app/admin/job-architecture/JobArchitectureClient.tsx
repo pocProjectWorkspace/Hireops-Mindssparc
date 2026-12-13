@@ -284,7 +284,7 @@ export function JobArchitectureClient({
             ))}
           </select>
         </Field>
-        <Field label="Default JD template (optional)">
+        <Field label="Default job description template (optional)">
           <select
             className={inputCls}
             value={f.defaultJdTemplateId}

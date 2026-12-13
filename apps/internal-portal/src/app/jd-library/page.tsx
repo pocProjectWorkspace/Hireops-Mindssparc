@@ -39,7 +39,7 @@ export default async function JdLibraryPage() {
   if (!allowed) {
     return (
       <AppShell
-        title="JD library"
+        title="Job descriptions"
         isAdmin={isAdmin}
         roles={session.roles}
         active="jd-library"
@@ -61,7 +61,7 @@ export default async function JdLibraryPage() {
 
   return (
     <AppShell
-      title="JD library"
+      title="Job descriptions"
       isAdmin={isAdmin}
       roles={session.roles}
       active="jd-library"

@@ -253,12 +253,16 @@ function SkillGap({
   return (
     <Panel
       title="Skill gap analysis"
-      subtitle="% of candidates missing each JD skill · must-haves accented"
+      subtitle="% of candidates missing each job-description skill · must-haves accented"
       empty={rows.length === 0}
       emptyTitle={
-        scope === "all" ? "Pick a requisition to see its skill gaps" : "No JD skills to compare"
+        scope === "all"
+          ? "Pick a requisition to see its skill gaps"
+          : "No job-description skills to compare"
       }
-      emptyHint={scope === "all" ? "A skill gap compares candidates against one JD." : undefined}
+      emptyHint={
+        scope === "all" ? "A skill gap compares candidates against one job description." : undefined
+      }
     >
       <ResponsiveContainer width="100%" height={Math.max(200, rows.length * 34 + 40)}>
         <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 32, bottom: 16, left: 8 }}>

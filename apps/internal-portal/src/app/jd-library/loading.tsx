@@ -6,7 +6,7 @@ import { SkeletonRows } from "@/components/ui";
  */
 export default function JdLibraryLoading() {
   return (
-    <AppShellSkeleton title="JD library">
+    <AppShellSkeleton title="Job descriptions">
       <div className="mx-auto w-full max-w-6xl px-8 py-6">
         <SkeletonRows count={6} barClassName="h-12" />
       </div>
