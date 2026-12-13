@@ -281,6 +281,29 @@ interface CurrentBooking {
   meetingUrl: string;
 }
 
+/** "10:00" → "10:00 AM". */
+function formatTime12(hhmm: string): string {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  const suffix = h < 12 ? "AM" : "PM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+}
+
+/** Every 15 minutes, 7:00 AM to 9:45 PM, labelled unambiguously. */
+const TIME_OPTIONS = Array.from({ length: (22 - 7) * 4 }, (_, i) => {
+  const mins = 7 * 60 + i * 15;
+  const v = `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+  return { value: v, label: formatTime12(v) };
+});
+
+function outsideHours(
+  hhmm: string,
+  s: { workingHoursStart?: string; workingHoursEnd?: string },
+): boolean {
+  if (!s.workingHoursStart || !s.workingHoursEnd) return false;
+  return hhmm < s.workingHoursStart || hhmm >= s.workingHoursEnd;
+}
+
 /** ISO → the value a datetime-local input expects, in the browser's zone. */
 function toLocalInput(iso: string | null): string {
   if (!iso) return "";
@@ -443,13 +466,48 @@ function ScheduleForm({
           </div>
         </div>
       ) : null}
-      <Input
-        type="datetime-local"
-        label="Date & time"
-        value={start}
-        onChange={(e) => setStart(e.target.value)}
-        hint="Or use “Find common slots” below to pick from times the whole panel is free."
-      />
+      {/* A date picker + an explicit time list ("10:00 AM") instead of the
+          browser's datetime box, whose AM/PM toggle booked 10:00 as 22:00. */}
+      <div className="grid grid-cols-2 gap-2">
+        <Input
+          type="date"
+          label="Date"
+          value={start.slice(0, 10)}
+          onChange={(e) => {
+            const d = e.target.value;
+            setStart(d ? `${d}T${start.slice(11, 16) || "10:00"}` : "");
+          }}
+        />
+        <Select
+          label="Time"
+          placeholder="Pick a time"
+          options={
+            start.length >= 16 && !TIME_OPTIONS.some((o) => o.value === start.slice(11, 16))
+              ? [
+                  ...TIME_OPTIONS,
+                  { value: start.slice(11, 16), label: formatTime12(start.slice(11, 16)) },
+                ].sort((x, y) => x.value.localeCompare(y.value))
+              : TIME_OPTIONS
+          }
+          value={start.slice(11, 16)}
+          onValueChange={(t) => {
+            const d = start.slice(0, 10) || new Date().toISOString().slice(0, 10);
+            setStart(`${d}T${t}`);
+          }}
+        />
+      </div>
+      {start.length >= 16 && settings.data && outsideHours(start.slice(11, 16), settings.data) ? (
+        <p className="-mt-1 text-xs font-medium text-status-warning-800">
+          {formatTime12(start.slice(11, 16))} is outside working hours (
+          {formatTime12(settings.data.workingHoursStart)}–
+          {formatTime12(settings.data.workingHoursEnd)}
+          ). Check AM / PM before booking.
+        </p>
+      ) : (
+        <p className="-mt-1 text-xs text-neutral-500">
+          Or use “Find common slots” below; picking a slot fills the date and time.
+        </p>
+      )}
       <Select
         label="Mode"
         options={MODE_OPTIONS}
@@ -514,6 +572,7 @@ function ScheduleForm({
           meetingUrl={meetingUrl.trim() || undefined}
           allowOffer={mode === "schedule"}
           onBook={(iso) => submit(iso)}
+          onPick={(iso) => setStart(toLocalInput(iso))}
           onOffered={onDone}
         />
       ) : null}

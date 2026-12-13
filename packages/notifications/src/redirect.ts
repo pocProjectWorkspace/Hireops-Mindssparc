@@ -29,22 +29,20 @@ export class RedirectingEmailProvider implements EmailProvider {
 }
 
 /**
- * The pilot mailbox for this recipient, using plus-addressing so candidate and
- * staff copies land in the SAME inbox but are told apart (To line, filters):
- *   candidate → box+candidates@…, partner → box+partners@…, everyone else
- *   (panellists, recruiters, hiring managers, HR) → box+staff@….
- * An address that already has a "+tag", or no "@", is used as-is.
+ * Which pilot copy this is — Candidate, Partner or Staff (panellists,
+ * recruiters, hiring managers, HR). Shown as a subject tag so candidate and
+ * staff emails can be told apart (and filtered) in the ONE pilot inbox.
+ *
+ * Deliberately NOT plus-addressing (box+candidates@…): Resend's sandbox only
+ * delivers to the account's exact address and rejected every tagged copy (403),
+ * so no pilot email arrived on 13 Dec.
  */
-export function redirectAddressFor(redirectTo: string, recipientType?: string): string {
-  const at = redirectTo.lastIndexOf("@");
-  if (at <= 0 || redirectTo.slice(0, at).includes("+")) return redirectTo;
-  const tag =
-    recipientType === "candidate"
-      ? "candidates"
-      : recipientType === "partner"
-        ? "partners"
-        : "staff";
-  return `${redirectTo.slice(0, at)}+${tag}${redirectTo.slice(at)}`;
+export function pilotCopyLabel(recipientType?: string): string {
+  return recipientType === "candidate"
+    ? "Candidate"
+    : recipientType === "partner"
+      ? "Partner"
+      : "Staff";
 }
 
 export function redirectMessage(msg: EmailMessage, redirectTo: string): EmailMessage {
@@ -59,8 +57,8 @@ export function redirectMessage(msg: EmailMessage, redirectTo: string): EmailMes
     )})</span>.</div>`;
   return {
     ...msg,
-    to: redirectAddressFor(redirectTo, msg.recipientType),
-    subject: `[To: ${intended}] ${msg.subject}`,
+    to: redirectTo,
+    subject: `[${pilotCopyLabel(msg.recipientType)} · To: ${intended}] ${msg.subject}`,
     html: injectBanner(msg.html, banner),
     text: `${note}\n\n${msg.text}`,
   };

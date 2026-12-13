@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@hireops/ui";
 import type { ProposeInterviewSlotsOutput } from "@hireops/api-types";
 import { trpc } from "@/lib/trpc-client";
@@ -31,6 +31,7 @@ export function SlotFinder({
   allowOffer,
   onBook,
   onOffered,
+  onPick,
 }: {
   applicationId: string;
   roundNumber: number;
@@ -43,6 +44,8 @@ export function SlotFinder({
   allowOffer: boolean;
   onBook: (startIso: string) => void;
   onOffered: () => void;
+  /** Picking exactly one slot fills the form's date and time with it. */
+  onPick?: (startIso: string) => void;
 }) {
   const utils = trpc.useUtils();
   const [result, setResult] = useState<ProposeInterviewSlotsOutput | null>(null);
@@ -86,10 +89,26 @@ export function SlotFinder({
   }
 
   function toggle(start: string) {
-    setSelected((prev) =>
-      prev.includes(start) ? prev.filter((s) => s !== start) : [...prev, start],
-    );
+    const next = selected.includes(start)
+      ? selected.filter((x) => x !== start)
+      : [...selected, start];
+    setSelected(next);
+    // One slot chosen → it becomes the booking's date & time in the form.
+    if (next.length === 1 && next[0]) onPick?.(next[0]);
   }
+
+  // Slots depend on the round, duration and panel: when any of them changes,
+  // results already on screen are stale — look them up again.
+  const inputsKey = JSON.stringify([roundNumber, durationMinutes, [...panelMembershipIds].sort()]);
+  const lastKey = useRef(inputsKey);
+  useEffect(() => {
+    if (lastKey.current === inputsKey) return;
+    lastKey.current = inputsKey;
+    setSelected([]);
+    if (result && panelMembershipIds.length > 0) void find();
+    else setResult(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inputsKey]);
 
   const panelEmpty = panelMembershipIds.length === 0;
 
