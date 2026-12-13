@@ -5209,6 +5209,7 @@ export const appRouter = router({
           application: appRow
             ? {
                 id: appRow.id,
+                currentStage: appRow.currentStage,
                 ...presentAiScore(appRow.aiScore, scoreVisible),
                 aiScoreExplanation: presentScoreExplanation(
                   appRow.aiScoreExplanation ?? null,
@@ -31936,6 +31937,31 @@ async function transitionApplicationStage(
     );
     if (policyBlock) {
       throw new TRPCError({ code: "BAD_REQUEST", message: policyBlock });
+    }
+  }
+
+  // Solenis feedback — "Advance" moved a candidate into the interview stage with
+  // no interview booked, so Round 1 was silently skipped. Entering the
+  // interview stage FORWARD needs a booked (or held) round; booking one moves
+  // the candidate there itself (syncStageForRound). Bulk moves report this as
+  // a skipped row with the reason.
+  if (
+    targetStage === "tech_interview" &&
+    STAGE_ORDER_INDEX[targetStage] > STAGE_ORDER_INDEX[app.currentStage]
+  ) {
+    const [booked] = await db
+      .select({ id: interviews.id })
+      .from(interviews)
+      .where(
+        and(eq(interviews.applicationId, applicationId), dsql`${interviews.status} <> 'cancelled'`),
+      )
+      .limit(1);
+    if (!booked) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message:
+          "Schedule the first interview round instead: the candidate moves to the interview stage when it is booked.",
+      });
     }
   }
 

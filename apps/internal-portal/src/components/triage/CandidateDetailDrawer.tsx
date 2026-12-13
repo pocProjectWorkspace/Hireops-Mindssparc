@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { NEXT_PIPELINE_STAGE } from "@hireops/api-types";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Avatar, Badge, Button } from "@/components/ui";
@@ -45,10 +46,11 @@ import { sourceDetailLabel } from "@/lib/source-channels";
  * (it lives on the triage row), so it's surfaced there, not re-fetched here.
  */
 
-// Module 1b fixes the forward step at recruiter_review (the first stage
-// past application_received). Module 1c will let the recruiter choose
-// any legal next stage.
-const ADVANCE_TARGET_STAGE = "recruiter_review";
+// Advance goes to the application's real next stage (it used to always target
+// recruiter_review — a shortlisted candidate was moved BACK). Into the
+// interview stage it opens Schedule instead: booking the round moves the
+// candidate (a stage move with no interview skipped Round 1).
+const INTERVIEW_STAGE = "tech_interview";
 
 /** parsed_skills is jsonb (typed unknown); narrow the fields we render. */
 interface WorkItem {
@@ -82,10 +84,21 @@ function SectionHeading({ children }: { children: ReactNode }) {
 
 export function CandidateDetailDrawer() {
   const applicationStageLabel = useApplicationStageLabel();
-  const { candidateId, applicationId, close } = useDrawerRouting();
+  const { candidateId, applicationId, scheduleRequested, close } = useDrawerRouting();
   const scoreVisible = useScreeningScoreVisible();
   const queryClient = useQueryClient();
   const { show: showToast, onUndo, dismiss: dismissToast } = useUndoToast();
+  // Bumped by "Schedule interview" to open the schedule form below.
+  const [scheduleRequest, setScheduleRequest] = useState(0);
+  // Opened from a row's "Schedule" (?schedule=1): open the form once per open.
+  const scheduledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (scheduleRequested && applicationId && scheduledFor.current !== applicationId) {
+      scheduledFor.current = applicationId;
+      setScheduleRequest((n) => n + 1);
+    }
+    if (!scheduleRequested) scheduledFor.current = null;
+  }, [scheduleRequested, applicationId]);
 
   // Esc-to-close + body scroll lock while open.
   useEffect(() => {
@@ -169,6 +182,9 @@ export function CandidateDetailDrawer() {
   const person = detail.data?.person;
   const candidate = detail.data?.candidate;
   const application = detail.data?.application;
+  const nextStage = application?.currentStage
+    ? (NEXT_PIPELINE_STAGE[application.currentStage] ?? null)
+    : null;
   // T-FIX-1 (Fix A) — the latest persisted stage change (carries the reject
   // reason). Terminal-negative target stages tone as an error and read as a
   // "Rejection reason"; everything else is a neutral "Latest stage change".
@@ -384,7 +400,12 @@ export function CandidateDetailDrawer() {
             </section>
           ) : null}
 
-          {applicationId ? <InterviewScheduleSection applicationId={applicationId} /> : null}
+          {applicationId ? (
+            <InterviewScheduleSection
+              applicationId={applicationId}
+              openScheduleSignal={scheduleRequest}
+            />
+          ) : null}
 
           {/* PC-11 / PC-12 — all-rounds assessment + the explicit selection decision. */}
           {applicationId ? <AssessmentSummaryPanel applicationId={applicationId} /> : null}
@@ -407,13 +428,28 @@ export function CandidateDetailDrawer() {
         <footer className="flex gap-2 border-t border-neutral-200 bg-white px-6 py-4">
           <Button
             variant="primary"
-            disabled={isPending || !applicationId}
+            disabled={isPending || !applicationId || !nextStage}
+            title={
+              nextStage === INTERVIEW_STAGE
+                ? "Schedule the next interview round"
+                : nextStage
+                  ? `Advance to ${applicationStageLabel(nextStage)}`
+                  : "No further stage"
+            }
             onClick={() => {
-              if (!applicationId) return;
-              advance.mutate({ applicationId, targetStage: ADVANCE_TARGET_STAGE });
+              if (!applicationId || !nextStage) return;
+              if (nextStage === INTERVIEW_STAGE) {
+                setScheduleRequest((n) => n + 1);
+                return;
+              }
+              advance.mutate({ applicationId, targetStage: nextStage });
             }}
           >
-            {advance.isPending ? "Advancing…" : "Advance"}
+            {advance.isPending
+              ? "Advancing…"
+              : nextStage === INTERVIEW_STAGE
+                ? "Schedule interview"
+                : "Advance"}
           </Button>
           <Button
             variant="danger"

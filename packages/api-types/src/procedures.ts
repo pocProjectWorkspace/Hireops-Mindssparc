@@ -192,6 +192,8 @@ export const candidateRowSchema = z.object({
  */
 export const candidateApplicationScoreSchema = z.object({
   id: z.string().uuid(),
+  /** The application's current stage (drives the panel's Advance target). */
+  currentStage: applicationStageSchema.optional(),
   // PC-6 / NEW-16: OMITTED (not null — null means "unscored") when the tenant
   // hides the screening score (aiSettings.screeningScoreVisible = false).
   aiScore: z.number().nullable().optional(),
