@@ -195,3 +195,12 @@ Note: only 8 panellists have published availability; with the new default, slot 
 
 Resend is in sandbox: it can only deliver to hireops.poc@gmail.com. Real recipients need the domain verified (DNS) in Resend.
 Recommended test data for Novi: JR-260452 Accounts Payable Analyst (391 candidates, comp band, HM1, 1-round plan); panellists with availability: Hiring Manager 1/2, Panellist 1/2, Maneesh Gupta, Raghu Mehra, Seshu Kumar M, Suman Lakkimsetty.
+| — | Old / empty requisitions cluttering lists | 39 requisitions with no rounds, no band and no candidates cancelled (solenis-cancel-empty-reqs.sql); "(Aug 2026)" copies kept (user decision A(a)) | script | yes | DB: 16 posted left |
+
+## 14 Dec — Sinchana retest
+| # | Item | Cause | Fix | Branch |
+|---|---|---|---|---|
+| 1 | Ritika's pick link "no longer available" while HireOps shows her waiting | Two offers a minute apart (top 5, then 3 picked); both emails had failed (403) and the 13 Dec re-queue re-sent BOTH — she opened the stale 5-time one | dispatcher skips slot-offer emails whose offer is no longer open; a replaced link now says "use the most recent email". Ritika's 3-time link (current offer) works | fix/sinchana-retest |
+| 2 | Email lists 5 times when 3 were offered | same — that was the stale first offer's email | same | fix/sinchana-retest |
+| 3 | Slots don't refresh on duration change | client effect unreliable | slot search is a live query: after the first Find, round/duration/panel changes re-run it | fix/sinchana-retest |
+| 4 | Invite shows UTC, "Hiring Manager Round round" | recruiter Book path formatted in UTC; templates append "round" | tenant time zone, "Mon, 21 Dec 2026, 10:00 AM IST" (all interview emails); trailing "round" dropped from the name before templating | fix/sinchana-retest |

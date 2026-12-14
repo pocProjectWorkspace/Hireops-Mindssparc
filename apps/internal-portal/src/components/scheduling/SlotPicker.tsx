@@ -99,6 +99,10 @@ export function pickRefusalMessage(reason: string): string {
     case "offer_expired":
     case "expired":
       return "This link has expired. Please contact your recruiter for new times.";
+    case "offer_superseded":
+      // An older email's link: the recruiter sent a newer set of times (or
+      // withdrew these). Point the candidate at the newest email.
+      return "These times have been replaced. Please use the most recent email from us, which has the current times to choose from.";
     case "offer_closed":
     case "round_already_scheduled":
       return "These times are no longer available — your recruiter has arranged the interview another way.";

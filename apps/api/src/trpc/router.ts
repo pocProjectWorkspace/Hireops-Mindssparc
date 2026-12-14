@@ -1455,7 +1455,11 @@ import {
   loadRequisitionAttributes,
   resolveScorecardKey,
 } from "../lib/applicability";
-import { loadSchedulingSettings, queuePanelistInvites } from "../lib/interview-scheduling";
+import {
+  formatInZone,
+  loadSchedulingSettings,
+  queuePanelistInvites,
+} from "../lib/interview-scheduling";
 import {
   createOnboardingCaseForApplication as createOnboardingCase,
   ensureDocumentCollectionTasks,
@@ -33371,9 +33375,10 @@ const INTERVIEW_MODE_LABEL: Record<string, string> = {
 };
 
 /** UTC date-time → "2026-07-20 at 14:30 UTC" for the invitation email. */
-function formatInterviewWhen(start: Date): string {
-  const iso = start.toISOString();
-  return `${iso.slice(0, 10)} at ${iso.slice(11, 16)} UTC`;
+/** The interview time in the tenant's scheduling time zone (Solenis: IST),
+ * e.g. "Mon 21 Dec 2026, 10:00 AM IST" — it was printed in UTC ("04:30 UTC"). */
+function formatInterviewWhen(start: Date, timeZone = "Asia/Kolkata"): string {
+  return formatInZone(start, timeZone);
 }
 
 /**
@@ -34287,7 +34292,10 @@ async function doScheduleRound(
           companyName: meta.companyName,
           positionTitle: meta.positionTitle,
           roundName: plan.roundName,
-          interviewWhenFormatted: formatInterviewWhen(scheduledStart),
+          interviewWhenFormatted: formatInterviewWhen(
+            scheduledStart,
+            (await loadSchedulingSettings(ctx.sql, app.tenantId)).timezone,
+          ),
           modeLabel: INTERVIEW_MODE_LABEL[mode] ?? mode,
           durationMinutes,
           meetingUrl: input.meetingUrl ?? "",
