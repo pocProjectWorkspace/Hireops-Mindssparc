@@ -41,6 +41,7 @@ interface ClaimedRow {
   template_key: string;
   template_data: Record<string, unknown>;
   attempt_count: number;
+  dedup_key: string | null;
 }
 
 const DEFAULT_BATCH = 25;
@@ -120,7 +121,7 @@ export async function drainOutboxOnce(opts: DispatcherOpts): Promise<{
       FOR UPDATE SKIP LOCKED
     )
     RETURNING id, tenant_id, recipient_type, recipient_email,
-              template_key, template_data, attempt_count
+              template_key, template_data, attempt_count, dedup_key
   `;
 
   if (rows.length === 0) return { claimed: 0, sent: 0, retried: 0, failed: 0 };
@@ -137,6 +138,34 @@ export async function drainOutboxOnce(opts: DispatcherOpts): Promise<{
       attempt: row.attempt_count,
     });
     try {
+      // A "pick a time" email whose offer was replaced or withdrawn before it
+      // went out must not be sent: its link can only say "no longer available"
+      // (a re-send on 13 Dec delivered a stale 5-time email next to the real
+      // 3-time one). The dedup key is interview_slot_offer:<offerId>:<candidate>.
+      if (row.template_key === "candidate.interview_slot_offer" && row.dedup_key) {
+        const offerId = row.dedup_key.split(":")[1];
+        const [offer] = offerId
+          ? await poolSql<{ status: string }[]>`
+              SELECT status FROM public.interview_slot_offers
+              WHERE tenant_id = ${row.tenant_id} AND id = ${offerId}::uuid
+            `
+          : [];
+        if (offer && offer.status !== "open") {
+          await poolSql`
+            UPDATE public.notification_outbox
+            SET status = 'failed',
+                last_error = ${`Not sent: the offered times were ${offer.status} before this email went out`},
+                claimed_at = NULL, claimed_by = NULL
+            WHERE id = ${row.id}
+          `;
+          childLog.info(
+            { offer_status: offer.status },
+            "slot-offer email skipped (offer no longer open)",
+          );
+          failed += 1;
+          continue;
+        }
+      }
       const overrides = await loadTemplateOverrides(row.tenant_id, row.template_key);
       const rendered = await renderTemplate(
         row.template_key as TemplateKey,

@@ -143,7 +143,13 @@ export function PickSlotClient({ token }: { token: string }) {
           </p>
         ) : offer.status !== "open" ? (
           <p className="text-sm text-neutral-700">
-            {pickRefusalMessage(offer.status === "expired" ? "offer_expired" : "offer_closed")}
+            {pickRefusalMessage(
+              offer.status === "expired"
+                ? "offer_expired"
+                : offer.status === "superseded" || offer.status === "cancelled"
+                  ? "offer_superseded"
+                  : "offer_closed",
+            )}
           </p>
         ) : (
           <>

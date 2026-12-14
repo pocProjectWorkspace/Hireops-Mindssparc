@@ -162,11 +162,28 @@ async function renderPreJoining(
   };
 }
 
+/**
+ * Templates say "the {roundName} round", so a round already named
+ * "Hiring Manager Round" read "Hiring Manager Round round". Drop a trailing
+ * "round" from the name before it reaches any template.
+ */
+export function roundNameForSentence(name: string): string {
+  const trimmed = name
+    .trim()
+    .replace(/\s+round$/i, "")
+    .trim();
+  return trimmed.length > 0 ? trimmed : name;
+}
+
 export async function renderTemplate(
   key: TemplateKey,
-  data: Record<string, unknown>,
+  rawData: Record<string, unknown>,
   overrides?: EmailTemplateOverrides,
 ): Promise<RenderedTemplate> {
+  const data =
+    typeof rawData.roundName === "string"
+      ? { ...rawData, roundName: roundNameForSentence(rawData.roundName) }
+      : rawData;
   const slots: SlotOverrides | undefined = overrides?.slots;
   switch (key) {
     case "candidate.application_received": {

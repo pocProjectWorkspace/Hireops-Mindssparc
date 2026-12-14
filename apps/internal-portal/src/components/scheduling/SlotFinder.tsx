@@ -47,10 +47,19 @@ export function SlotFinder({
   /** Picking exactly one slot fills the form's date and time with it. */
   onPick?: (startIso: string) => void;
 }) {
-  const utils = trpc.useUtils();
-  const [result, setResult] = useState<ProposeInterviewSlotsOutput | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Sinchana retest — slots didn't refresh when the duration changed. The
+  // search is now a live query: once "Find common slots" has been clicked, any
+  // change to the round, duration or panel re-runs it automatically.
+  const [armed, setArmed] = useState(false);
+  const panelKey = [...panelMembershipIds].sort();
+  const slotsQuery = trpc.proposeInterviewSlots.useQuery(
+    { applicationId, roundNumber, durationMinutes, panelMembershipIds: panelKey },
+    { enabled: armed && panelKey.length > 0, staleTime: 0, refetchOnWindowFocus: false },
+  );
+  const result: ProposeInterviewSlotsOutput | null =
+    armed && panelKey.length > 0 ? (slotsQuery.data ?? null) : null;
+  const loading = slotsQuery.isFetching;
+  const error = slotsQuery.error ? slotsQuery.error.message : null;
   const [selected, setSelected] = useState<string[]>([]);
   const [offerNotice, setOfferNotice] = useState<string | null>(null);
 
@@ -67,25 +76,11 @@ export function SlotFinder({
     },
   });
 
-  async function find() {
-    setLoading(true);
-    setError(null);
+  function find() {
     setSelected([]);
     setOfferNotice(null);
-    try {
-      const r = await utils.proposeInterviewSlots.fetch({
-        applicationId,
-        roundNumber,
-        durationMinutes,
-        panelMembershipIds,
-      });
-      setResult(r);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't look up availability.");
-      setResult(null);
-    } finally {
-      setLoading(false);
-    }
+    if (armed) void slotsQuery.refetch();
+    else setArmed(true);
   }
 
   function toggle(start: string) {
@@ -97,17 +92,14 @@ export function SlotFinder({
     if (next.length === 1 && next[0]) onPick?.(next[0]);
   }
 
-  // Slots depend on the round, duration and panel: when any of them changes,
-  // results already on screen are stale — look them up again.
-  const inputsKey = JSON.stringify([roundNumber, durationMinutes, [...panelMembershipIds].sort()]);
+  // A different round / duration / panel means different slots: clear the
+  // selection (the query itself re-runs on the new inputs).
+  const inputsKey = JSON.stringify([roundNumber, durationMinutes, panelKey]);
   const lastKey = useRef(inputsKey);
   useEffect(() => {
     if (lastKey.current === inputsKey) return;
     lastKey.current = inputsKey;
     setSelected([]);
-    if (result && panelMembershipIds.length > 0) void find();
-    else setResult(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inputsKey]);
 
   const panelEmpty = panelMembershipIds.length === 0;
@@ -120,7 +112,7 @@ export function SlotFinder({
           variant="secondary"
           size="sm"
           type="button"
-          onClick={() => void find()}
+          onClick={() => find()}
           disabled={panelEmpty || loading}
           loading={loading}
         >

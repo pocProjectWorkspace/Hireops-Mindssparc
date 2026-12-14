@@ -118,18 +118,35 @@ function parseSlots(v: unknown): ProposedSlot[] {
 }
 
 /** "Tue 4 Aug, 10:00 (Europe/Berlin)" — emails can only show one zone, so they name it. */
+/** Short labels for the zones in use; others fall back to the IANA name. */
+const ZONE_LABEL: Record<string, string> = {
+  "Asia/Kolkata": "IST",
+  "Asia/Calcutta": "IST",
+  UTC: "UTC",
+  "Europe/London": "UK time",
+};
+
+/**
+ * An interview time as people read it: "Mon, 21 Dec 2026, 10:00 AM IST".
+ * 12-hour with AM/PM (a 24-hour "22:00" hid the AM/PM slip that booked a
+ * 10 AM interview at night).
+ */
 export function formatInZone(instant: Date | number, timeZone: string): string {
   const d = typeof instant === "number" ? new Date(instant) : instant;
-  const s = new Intl.DateTimeFormat("en-GB", {
+  const day = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     weekday: "short",
     day: "numeric",
     month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
+    year: "numeric",
   }).format(d);
-  return `${s} (${timeZone})`;
+  const time = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+  return `${day}, ${time} ${ZONE_LABEL[timeZone] ?? `(${timeZone})`}`;
 }
 
 // ───────────────────────────── settings ─────────────────────────────
