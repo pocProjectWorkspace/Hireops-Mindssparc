@@ -156,3 +156,16 @@ The live log is **`docs/new-set/SOLENIS-FIX-TRACKER-7DEC.md`** — keep it updat
 - **Missing info** is paged (50/page; `listMissingInfo` takes offset/limit and returns `total`).
 - **Data for testers:** use JR-260452 Accounts Payable Analyst; see the tracker for which panellists have availability.
 - **Open:** Preeti Iyer's Round 1 is booked for 21 Dec 22:00 (a pre-fix AM/PM slip) — the team should reschedule it.
+
+
+## 11. Update — 14 Dec (PRs #57, #58)
+
+- **Missing info** is paged 50 per page (PR #57). It had rendered every row — a 9 MB page that froze the browser.
+- **Requisition clean-up (data):** 39 requisitions with no interview rounds, no salary band and no candidates were **cancelled** (`solenis-cancel-empty-reqs.sql`, user decision "B + A(a)"). The five "(Aug 2026)" copies were **kept** on purpose (they hold demo candidates, offers and onboarding). Solenis now has 16 posted requisitions. Cancelled ones can be re-opened.
+- **Pick-a-time emails (PR #58):** the email dispatcher (`apps/workers/src/lib/dispatcher.ts`) skips a `candidate.interview_slot_offer` email whose offer is no longer `open` (it reads the offer id from the dedup key `interview_slot_offer:<offerId>:<candidateId>`). A replaced or withdrawn link shows "These times have been replaced. Please use the most recent email" (`SlotPicker.tsx`, reason `offer_superseded`).
+  - Lesson: when re-queuing failed emails, check whether what they refer to is still current — re-sending a superseded slot offer confused a tester.
+- **Find common slots** is a live tRPC query (`SlotFinder.tsx`): after the first search, changing round, duration or panel re-runs it.
+- **Interview email times** use the tenant's scheduling time zone in 12-hour form via `formatInZone` (`apps/api/src/lib/interview-scheduling.ts`): "Mon, 21 Dec 2026, 10:00 AM IST". The recruiter "Book" path used to print UTC.
+- **Round names in emails:** `renderTemplate` (`packages/email-templates/src/render.ts`) drops a trailing "round" from `roundName` (templates already say "the X round").
+- **Not yet verified live:** the email time format, the stale-email skip and the live slot search all need one real booking to confirm (suggested Monday test with Novi).
+- **Test data guidance:** JR-260452 Accounts Payable Analyst for end-to-end runs; panellists with availability are listed in the tracker.
