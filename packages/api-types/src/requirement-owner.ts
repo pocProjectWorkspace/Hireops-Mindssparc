@@ -50,6 +50,8 @@ export const requirementOwnerReqRowSchema = z.object({
   title: z.string().nullable(),
   department: z.string().nullable(),
   status: z.string(),
+  /** Cancelled BY an HR-head reject decision (vs cancelled for any other reason). */
+  rejected: z.boolean().optional(),
   health: reqHealthSchema,
   difficulty: reqDifficultySchema,
   budgetBand: z.string().nullable(),
@@ -95,6 +97,8 @@ export const roHealthRowSchema = z.object({
   requisitionId: z.string().uuid(),
   title: z.string().nullable(),
   status: z.string(),
+  /** Cancelled BY an HR-head reject decision (vs cancelled for any other reason). */
+  rejected: z.boolean().optional(),
   score: z.number().int(),
   difficulty: reqDifficultySchema,
 });

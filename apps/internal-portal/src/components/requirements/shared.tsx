@@ -92,12 +92,16 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
   posted: { label: "Live", cls: "bg-status-info-50 text-status-info-700" },
   on_hold: { label: "On hold", cls: "bg-status-warning-50 text-status-warning-800" },
   filled: { label: "Filled", cls: "bg-status-positive-50 text-status-positive-700" },
-  cancelled: { label: "Rejected", cls: "bg-status-error-50 text-status-error-700" },
+  cancelled: { label: "Cancelled", cls: "bg-neutral-100 text-neutral-600" },
   closed: { label: "Closed", cls: "bg-neutral-100 text-neutral-600" },
 };
 
-export function ReqStatusChip({ status }: { status: string }) {
-  const m = STATUS_META[status] ?? {
+/** A requisition the HR head rejected is stored as `cancelled`; `rejected` tells
+ * the two apart so a tidy-up / withdrawn requisition never reads "Rejected". */
+const REJECTED_META = { label: "Rejected", cls: "bg-status-error-50 text-status-error-700" };
+
+export function ReqStatusChip({ status, rejected }: { status: string; rejected?: boolean }) {
+  const m = (status === "cancelled" && rejected ? REJECTED_META : STATUS_META[status]) ?? {
     label: status.replace(/_/g, " "),
     cls: "bg-neutral-100 text-neutral-600",
   };

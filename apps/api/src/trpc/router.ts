@@ -3479,6 +3479,7 @@ function facetToOwnerRow(f: RoReqFacet, benchmarks: TenantBenchmark[]): Requirem
     title: f.title,
     department: f.department,
     status: f.status,
+    rejected: facetIsRejected(f),
     health: facetHealth(f),
     difficulty: facetDifficulty(f, benchmark),
     budgetBand: formatBudgetBand(f.compBandMin, f.compBandMax, f.compCurrency),
@@ -22040,6 +22041,7 @@ export const appRouter = router({
             requisitionId: f.id,
             title: f.title,
             status: f.status,
+            rejected: facetIsRejected(f),
             score: facetHealth(f).score,
             difficulty: facetDifficulty(f, benchmark),
           };

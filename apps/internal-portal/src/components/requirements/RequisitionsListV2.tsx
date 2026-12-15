@@ -29,7 +29,7 @@ const STATUS_OPTIONS = [
   { value: "posted", label: "Live" },
   { value: "on_hold", label: "On hold" },
   { value: "filled", label: "Filled" },
-  { value: "cancelled", label: "Rejected" },
+  { value: "cancelled", label: "Cancelled / rejected" },
   { value: "closed", label: "Closed" },
 ];
 
@@ -158,7 +158,7 @@ export function RequisitionsListV2({
                 </Td>
                 <Td label="Dept">{r.department ?? "—"}</Td>
                 <Td label="Status">
-                  <ReqStatusChip status={r.status} />
+                  <ReqStatusChip status={r.status} rejected={r.rejected} />
                 </Td>
                 <Td label="Health">
                   <HealthBar health={r.health} compact />
