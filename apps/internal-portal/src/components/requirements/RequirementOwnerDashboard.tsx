@@ -134,7 +134,7 @@ export function RequirementOwnerDashboard({
                           <span className="truncate text-sm font-medium text-neutral-900">
                             {h.title ?? "Untitled requisition"}
                           </span>
-                          <ReqStatusChip status={h.status} />
+                          <ReqStatusChip status={h.status} rejected={h.rejected} />
                         </div>
                       </div>
                       <DifficultyChip difficulty={h.difficulty} />

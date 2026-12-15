@@ -29,7 +29,7 @@ const STATUS_OPTIONS = [
   { value: "posted", label: "Live" },
   { value: "on_hold", label: "On hold" },
   { value: "filled", label: "Filled" },
-  { value: "cancelled", label: "Rejected" },
+  { value: "cancelled", label: "Cancelled / rejected" },
   { value: "closed", label: "Closed" },
 ];
 
@@ -199,7 +199,7 @@ export function RequisitionsCardGrid({
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <ReqStatusChip status={r.status} />
+                  <ReqStatusChip status={r.status} rejected={r.rejected} />
                   <DifficultyChip difficulty={r.difficulty} />
                   <DiverseSlateStatusBadge status={diverseSlate.get(r.id)} />
                 </div>
