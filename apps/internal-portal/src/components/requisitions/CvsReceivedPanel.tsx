@@ -6,12 +6,19 @@ import { trpc } from "@/lib/trpc-client";
 import { ViewCvButton } from "@/components/candidate/ResumeViewer";
 import { sourceDetailLabel } from "@/lib/source-channels";
 import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
+import type { CandidateListSort } from "@hireops/api-types";
+import { ScreeningEvidenceChip } from "@/components/screening/ScreeningEvidence";
+import { ScoreValue } from "@/components/recruiter/recruiter-chips";
+import { useScreeningScoreVisible } from "@/components/ScreeningScoreProvider";
 
 /**
  * DEMO-CV — every CV that has landed on this requisition, newest first, with
  * the channel it came through and a viewer for the file itself. Reads
  * listCandidatesByRequisition (same masking and permissions as the Candidates
  * list); the file is fetched through the PII-logged resume route on demand.
+ * Each row also carries the "Must-haves N/M met" chip and (when the tenant shows
+ * it) the AI score, so screening can be read here without switching to the
+ * Candidates page (Solenis M3 feedback, 14 Dec).
  */
 
 function sourceText(row: {
@@ -30,9 +37,11 @@ function fmtDate(iso: string): string {
 
 export function CvsReceivedPanel({ requisitionId }: { requisitionId: string }) {
   const stageLabel = useApplicationStageLabel();
+  const scoreVisible = useScreeningScoreVisible();
   const [channel, setChannel] = useState<string>("all");
+  const [sort, setSort] = useState<CandidateListSort>("newest");
   const list = trpc.listCandidatesByRequisition.useQuery(
-    { requisitionId, sort: "newest", page: { offset: 0, limit: 200 } },
+    { requisitionId, sort, page: { offset: 0, limit: 200 } },
     { retry: false },
   );
   const rows = useMemo(() => list.data?.groups.flatMap((g) => g.rows) ?? [], [list.data]);
@@ -51,7 +60,18 @@ export function CvsReceivedPanel({ requisitionId }: { requisitionId: string }) {
         <h3 className="text-sm font-semibold text-neutral-900">
           CVs received{list.data ? ` · ${list.data.totalCandidates}` : ""}
         </h3>
-        <span className="text-xs text-neutral-500">Newest first</span>
+        <label className="flex items-center gap-1.5 text-xs text-neutral-500">
+          Sort
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as CandidateListSort)}
+            className="rounded-md border border-neutral-300 bg-white px-1.5 py-0.5 text-xs text-neutral-700"
+          >
+            <option value="newest">Newest first</option>
+            <option value="evidence">Must-haves met (most first)</option>
+            {scoreVisible ? <option value="ai_score">AI score (highest first)</option> : null}
+          </select>
+        </label>
       </div>
 
       {channels.length > 1 ? (
@@ -102,6 +122,10 @@ export function CvsReceivedPanel({ requisitionId }: { requisitionId: string }) {
                 <p className="truncate text-xs capitalize text-neutral-500">
                   {sourceText(r)} · {fmtDate(r.appliedAt)} · {stageLabel(r.stage)}
                 </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <ScreeningEvidenceChip summary={r.evidenceSummary} scored={r.aiScore != null} />
+                {scoreVisible ? <ScoreValue score={r.aiScore ?? null} className="w-10 text-right text-sm" /> : null}
               </div>
               {r.hasResume ? (
                 <ViewCvButton candidateId={r.candidateId} candidateName={r.fullName ?? r.refCode} />
