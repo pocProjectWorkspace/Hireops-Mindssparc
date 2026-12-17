@@ -231,6 +231,12 @@ export const EMAIL_TEMPLATE_REGISTRY: EmailTemplateMeta[] = [
     description: "Invites the candidate to a round, with a real .ics when a time is set.",
   },
   {
+    key: "candidate.ai_assessment_invitation",
+    label: "AI assessment invitation",
+    audience: "Candidate",
+    description: "Sends the candidate their private AI assessment link and its expiry.",
+  },
+  {
     key: "candidate.interview_cancelled",
     label: "Interview cancelled",
     audience: "Candidate",

@@ -47,6 +47,7 @@ export const MODE_LABEL: Record<string, string> = {
   video: "Video",
   onsite: "On-site",
   phone: "Phone",
+  ai_async: "Online assessment",
 };
 
 export function stageLabel(stage: string): string {

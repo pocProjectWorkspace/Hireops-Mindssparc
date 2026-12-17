@@ -24,7 +24,12 @@ import { formatLocalWindow } from "@/lib/local-time";
  * this row markup is the reconciliation opportunity (see merge notes).
  */
 
-const MODE_LABEL: Record<string, string> = { video: "Video", onsite: "On-site", phone: "Phone" };
+const MODE_LABEL: Record<string, string> = {
+  video: "Video",
+  onsite: "On-site",
+  phone: "Phone",
+  ai_async: "AI assessment",
+};
 
 type FilterKey = "upcoming" | "past" | "all";
 

@@ -32,7 +32,7 @@ const MODE_LABEL: Record<string, string> = {
   video: "Video",
   onsite: "On-site",
   phone: "Phone",
-  ai_async: "AI interview",
+  ai_async: "AI assessment",
 };
 
 function fmtDate(iso: string | null): string {

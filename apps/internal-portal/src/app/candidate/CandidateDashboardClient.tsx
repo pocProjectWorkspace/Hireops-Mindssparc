@@ -245,12 +245,19 @@ function UpcomingInterview({ interview }: { interview: CandidateInterviewRow }) 
         </div>
         {confirmed ? (
           <Badge tone="success">Confirmed</Badge>
-        ) : (
+        ) : interview.mode === "ai_async" ? null : (
           <Badge tone="warning">Awaiting confirmation</Badge>
         )}
       </div>
       <dl className="flex flex-col gap-1 text-sm">
-        <InfoRow label="When" value={formatWhen(interview.scheduledStart)} />
+        <InfoRow
+          label="When"
+          value={
+            interview.mode === "ai_async"
+              ? "In your own time"
+              : formatWhen(interview.scheduledStart)
+          }
+        />
         <InfoRow
           label="Format"
           value={`${MODE_LABEL[interview.mode] ?? interview.mode} · ${interview.durationMinutes} min`}
@@ -293,7 +300,9 @@ function buildTasks(input: {
 }): Task[] {
   const tasks: Task[] = [];
 
-  const unconfirmed = input.interviews.find((iv) => iv.isUpcoming && iv.confirmedAt === null);
+  const unconfirmed = input.interviews.find(
+    (iv) => iv.isUpcoming && iv.confirmedAt === null && iv.mode !== "ai_async",
+  );
   const confirmedUpcoming = input.interviews.find((iv) => iv.isUpcoming && iv.confirmedAt !== null);
   if (unconfirmed) {
     tasks.push({
@@ -390,7 +399,10 @@ function buildUpdates(input: {
   if (input.upcoming) {
     updates.push({
       text: `${input.upcoming.roundName} scheduled`,
-      meta: formatWhen(input.upcoming.scheduledStart),
+      meta:
+        input.upcoming.mode === "ai_async"
+          ? "In your own time"
+          : formatWhen(input.upcoming.scheduledStart),
     });
   }
   if (input.primary && !TERMINAL_NEGATIVE.has(input.primary.currentStage)) {

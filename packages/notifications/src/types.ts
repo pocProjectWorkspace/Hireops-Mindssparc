@@ -44,6 +44,7 @@ export type TemplateKey =
   | "candidate.application_closed"
   | "candidate.offer_extended"
   | "candidate.interview_invitation"
+  | "candidate.ai_assessment_invitation"
   | "candidate.interview_cancelled"
   | "candidate.account_activation"
   | "candidate.agent_message"

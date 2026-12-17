@@ -32,7 +32,12 @@ import { formatLocalDateTime, formatLocalWindow } from "@/lib/local-time";
  *      regenerate, honest disabled/empty states, cost note.
  */
 
-const MODE_LABEL: Record<string, string> = { video: "Video", onsite: "On-site", phone: "Phone" };
+const MODE_LABEL: Record<string, string> = {
+  video: "Video",
+  onsite: "On-site",
+  phone: "Phone",
+  ai_async: "AI assessment",
+};
 
 export function BriefContent({
   interviewId,

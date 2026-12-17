@@ -191,7 +191,8 @@ function UpcomingCard({
   });
 
   const confirmed = localConfirmedAt !== null;
-  const canConfirm = interview.status === "scheduled" && !confirmed;
+  const isAssessment = interview.mode === "ai_async";
+  const canConfirm = interview.status === "scheduled" && !confirmed && !isAssessment;
 
   return (
     <Card className="flex flex-col gap-3 p-5">
@@ -204,18 +205,28 @@ function UpcomingCard({
           <Badge tone="success">Confirmed</Badge>
         ) : interview.status !== "scheduled" ? (
           <Badge tone="neutral">{interview.status}</Badge>
-        ) : (
+        ) : isAssessment ? null : (
           <Badge tone="warning">Awaiting confirmation</Badge>
         )}
       </div>
 
       <dl className="flex flex-col gap-1 text-sm">
-        <InfoRow label="When" value={formatWhen(interview.scheduledStart)} />
+        <InfoRow
+          label="When"
+          value={isAssessment ? "In your own time" : formatWhen(interview.scheduledStart)}
+        />
         <InfoRow
           label="Format"
           value={`${MODE_LABEL[interview.mode] ?? interview.mode} · ${interview.durationMinutes} min`}
         />
       </dl>
+
+      {isAssessment ? (
+        <p className="text-sm text-neutral-600">
+          We email you a private link to take this assessment before it expires. If you&rsquo;ve
+          already finished it, there&rsquo;s nothing more to do.
+        </p>
+      ) : null}
 
       {interview.meetingUrl ? (
         <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3">

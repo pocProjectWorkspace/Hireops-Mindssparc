@@ -892,6 +892,7 @@ export interface GetSessionResult {
   session: AiInterviewSessionCard | null;
   rubric: { key: string; label: string }[];
   questionsEnabled: boolean;
+  defaultExpiryDays: number;
 }
 
 /**
@@ -917,5 +918,6 @@ export async function getSession(
     session: row.session_id ? toSessionCard(row, row.session_id, rubric) : null,
     rubric: rubric.map((c) => ({ key: c.key, label: c.label })),
     questionsEnabled: aiSettings.ai_interview_questions.enabled,
+    defaultExpiryDays: (await loadAiInterviewPolicy(input.tenantId)).linkExpiryDays,
   };
 }

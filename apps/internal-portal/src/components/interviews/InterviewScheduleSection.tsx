@@ -41,18 +41,18 @@ const MODE_LABEL: Record<string, string> = {
   video: "Video",
   onsite: "On-site",
   phone: "Phone",
-  ai_async: "AI first round",
+  ai_async: "AI assessment",
 };
 
 const MODE_OPTIONS: { value: InterviewMode; label: string }[] = [
   { value: "video", label: "Video" },
   { value: "onsite", label: "On-site" },
   { value: "phone", label: "Phone" },
-  { value: "ai_async", label: "AI first round (async)" },
+  { value: "ai_async", label: "AI assessment" },
 ];
 
 const AI_ASYNC_HINT =
-  "The candidate answers AI-generated questions in their own time through a secure link. Pick the panel member who owns the round; nobody needs to attend.";
+  "The candidate answers AI-generated questions in their own time through a private link. Next you review the questions, then send the link by email.";
 
 /** The plan round's own mode when it is a known one, else Video. Sending the
  *  select's value always (rather than omitting it) is what makes the choice
@@ -192,8 +192,10 @@ export function InterviewScheduleSection({ applicationId, openScheduleSignal = 0
               <Badge tone={statusTone(iv.status)}>{iv.status}</Badge>
             </div>
             <p className="text-xs text-neutral-600">
-              {formatWhen(iv.scheduledStart)} · {MODE_LABEL[iv.mode] ?? iv.mode} ·{" "}
-              {iv.durationMinutes}m
+              {iv.mode === "ai_async" && !iv.scheduledStart
+                ? "In candidate's own time"
+                : formatWhen(iv.scheduledStart)}{" "}
+              · {MODE_LABEL[iv.mode] ?? iv.mode} · {iv.durationMinutes}m
             </p>
             <p className="mt-1 text-xs text-neutral-500">
               Panel: {iv.panel.map((p) => p.name ?? "member").join(", ") || "—"}
@@ -206,11 +208,11 @@ export function InterviewScheduleSection({ applicationId, openScheduleSignal = 0
             <div className="mt-1">
               {iv.candidateConfirmedAt ? (
                 <Badge tone="success">Candidate confirmed</Badge>
-              ) : iv.status === "scheduled" ? (
+              ) : iv.status === "scheduled" && iv.mode !== "ai_async" ? (
                 <Badge tone="warning">Awaiting confirmation</Badge>
               ) : null}
             </div>
-            {/* The AI first round is driven from here as well as the interviews
+            {/* The AI assessment is driven from here as well as the interviews
                 list — the recruiter who scheduled it from the drawer should not
                 have to go looking for the generate / approve / issue steps. */}
             {iv.mode === "ai_async" ? (
@@ -220,26 +222,31 @@ export function InterviewScheduleSection({ applicationId, openScheduleSignal = 0
             ) : null}
             {iv.status === "scheduled" ? (
               <div className="mt-2 flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setShowForm(false);
-                    // D-51 — open the form on the CURRENT booking (panel,
-                    // lead, duration, mode, time), not on blank plan defaults.
-                    setRescheduleFrom({
-                      panel: iv.panel.map((p) => p.membershipId),
-                      lead: iv.panel.find((p) => p.isLead)?.membershipId ?? "",
-                      durationMinutes: iv.durationMinutes,
-                      mode: iv.mode,
-                      start: iv.scheduledStart,
-                      meetingUrl: iv.meetingUrl ?? "",
-                    });
-                    setRescheduleRound(iv.roundNumber);
-                  }}
-                >
-                  Reschedule
-                </Button>
+                {/* No slot to move on an AI assessment, and rescheduling would
+                    replace the round and orphan its questions and link. A new
+                    link is sent from the card above. */}
+                {iv.mode !== "ai_async" ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setShowForm(false);
+                      // D-51 — open the form on the CURRENT booking (panel,
+                      // lead, duration, mode, time), not on blank plan defaults.
+                      setRescheduleFrom({
+                        panel: iv.panel.map((p) => p.membershipId),
+                        lead: iv.panel.find((p) => p.isLead)?.membershipId ?? "",
+                        durationMinutes: iv.durationMinutes,
+                        mode: iv.mode,
+                        start: iv.scheduledStart,
+                        meetingUrl: iv.meetingUrl ?? "",
+                      });
+                      setRescheduleRound(iv.roundNumber);
+                    }}
+                  >
+                    Reschedule
+                  </Button>
+                ) : null}
                 <Button
                   variant="secondary"
                   size="sm"
@@ -405,22 +412,24 @@ function ScheduleForm({
     if (id === lead && panel.includes(id)) setLead("");
   }
 
-  const canSubmit = start.length > 0 && panel.length >= 1;
+  // An AI assessment has no slot and no meeting; reviewers are optional.
+  const isAi = interviewMode === "ai_async";
+  const canSubmit = isAi || (start.length > 0 && panel.length >= 1);
   const busy = schedule.isPending || reschedule.isPending;
   const err = schedule.error?.message ?? reschedule.error?.message ?? null;
 
   function submit(startOverrideIso?: string) {
     if (!startOverrideIso && !canSubmit) return;
-    if (panel.length === 0) return;
+    if (!isAi && panel.length === 0) return;
     const payload = {
       applicationId,
       roundNumber,
-      scheduledStart: startOverrideIso ?? new Date(start).toISOString(),
+      scheduledStart: isAi ? undefined : (startOverrideIso ?? new Date(start).toISOString()),
       durationMinutes,
       mode: interviewMode,
       panelMembershipIds: panel,
       leadMembershipId: lead && panel.includes(lead) ? lead : undefined,
-      meetingUrl: meetingUrl.trim() || undefined,
+      meetingUrl: isAi ? undefined : meetingUrl.trim() || undefined,
     };
     if (mode === "reschedule") reschedule.mutate(payload);
     else schedule.mutate(payload);
@@ -444,7 +453,7 @@ function ScheduleForm({
         disabled={forcedRound !== undefined}
         onValueChange={onRoundChange}
       />
-      {interviewMode !== "ai_async" ? (
+      {!isAi ? (
         <div>
           <p className="mb-1 text-sm font-medium text-neutral-700">Duration</p>
           <div className="flex flex-wrap gap-1.5">
@@ -468,66 +477,75 @@ function ScheduleForm({
       ) : null}
       {/* A date picker + an explicit time list ("10:00 AM") instead of the
           browser's datetime box, whose AM/PM toggle booked 10:00 as 22:00. */}
-      <div className="grid grid-cols-2 gap-2">
-        <Input
-          type="date"
-          label="Date"
-          value={start.slice(0, 10)}
-          onChange={(e) => {
-            const d = e.target.value;
-            setStart(d ? `${d}T${start.slice(11, 16) || "10:00"}` : "");
-          }}
-        />
-        <Select
-          label="Time"
-          placeholder="Pick a time"
-          options={
-            start.length >= 16 && !TIME_OPTIONS.some((o) => o.value === start.slice(11, 16))
-              ? [
-                  ...TIME_OPTIONS,
-                  { value: start.slice(11, 16), label: formatTime12(start.slice(11, 16)) },
-                ].sort((x, y) => x.value.localeCompare(y.value))
-              : TIME_OPTIONS
-          }
-          value={start.slice(11, 16)}
-          onValueChange={(t) => {
-            const d = start.slice(0, 10) || new Date().toISOString().slice(0, 10);
-            setStart(`${d}T${t}`);
-          }}
-        />
-      </div>
-      {start.length >= 16 && settings.data && outsideHours(start.slice(11, 16), settings.data) ? (
-        <p className="-mt-1 text-xs font-medium text-status-warning-800">
-          {formatTime12(start.slice(11, 16))} is outside working hours (
-          {formatTime12(settings.data.workingHoursStart)}–
-          {formatTime12(settings.data.workingHoursEnd)}
-          ). Check AM / PM before booking.
-        </p>
-      ) : (
-        <p className="-mt-1 text-xs text-neutral-500">
-          Or use “Find common slots” below; picking a slot fills the date and time.
-        </p>
-      )}
+      {!isAi ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              type="date"
+              label="Date"
+              value={start.slice(0, 10)}
+              onChange={(e) => {
+                const d = e.target.value;
+                setStart(d ? `${d}T${start.slice(11, 16) || "10:00"}` : "");
+              }}
+            />
+            <Select
+              label="Time"
+              placeholder="Pick a time"
+              options={
+                start.length >= 16 && !TIME_OPTIONS.some((o) => o.value === start.slice(11, 16))
+                  ? [
+                      ...TIME_OPTIONS,
+                      { value: start.slice(11, 16), label: formatTime12(start.slice(11, 16)) },
+                    ].sort((x, y) => x.value.localeCompare(y.value))
+                  : TIME_OPTIONS
+              }
+              value={start.slice(11, 16)}
+              onValueChange={(t) => {
+                const d = start.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                setStart(`${d}T${t}`);
+              }}
+            />
+          </div>
+          {start.length >= 16 &&
+          settings.data &&
+          outsideHours(start.slice(11, 16), settings.data) ? (
+            <p className="-mt-1 text-xs font-medium text-status-warning-800">
+              {formatTime12(start.slice(11, 16))} is outside working hours (
+              {formatTime12(settings.data.workingHoursStart)}–
+              {formatTime12(settings.data.workingHoursEnd)}
+              ). Check AM / PM before booking.
+            </p>
+          ) : (
+            <p className="-mt-1 text-xs text-neutral-500">
+              Or use “Find common slots” below; picking a slot fills the date and time.
+            </p>
+          )}
+        </>
+      ) : null}
       <Select
         label="Mode"
         options={MODE_OPTIONS}
         value={interviewMode}
         onValueChange={(v) => setInterviewMode(initialMode(v))}
-        hint={interviewMode === "ai_async" ? AI_ASYNC_HINT : undefined}
+        hint={isAi ? AI_ASYNC_HINT : undefined}
       />
-      <label className="block">
-        <span className="text-sm font-medium text-neutral-700">Meeting URL (optional)</span>
-        <input
-          type="url"
-          value={meetingUrl}
-          onChange={(e) => setMeetingUrl(e.target.value)}
-          placeholder="https://meet.example.com/…"
-          className="mt-1 w-full rounded-md border border-neutral-300 p-2 text-sm"
-        />
-      </label>
+      {!isAi ? (
+        <label className="block">
+          <span className="text-sm font-medium text-neutral-700">Meeting URL (optional)</span>
+          <input
+            type="url"
+            value={meetingUrl}
+            onChange={(e) => setMeetingUrl(e.target.value)}
+            placeholder="https://meet.example.com/…"
+            className="mt-1 w-full rounded-md border border-neutral-300 p-2 text-sm"
+          />
+        </label>
+      ) : null}
       <div>
         <p className="mb-1 text-sm font-medium text-neutral-700">
-          Panel <span className="text-neutral-400">(at least one)</span>
+          {isAi ? "Reviewers" : "Panel"}{" "}
+          <span className="text-neutral-400">{isAi ? "(optional)" : "(at least one)"}</span>
         </p>
         {members.length === 0 ? (
           <p className="text-xs text-neutral-500">No memberships available.</p>
@@ -561,7 +579,7 @@ function ScheduleForm({
           onValueChange={(v) => setLead(v === NO_LEAD ? "" : v)}
         />
       ) : null}
-      {interviewMode !== "ai_async" ? (
+      {!isAi ? (
         <SlotFinder
           applicationId={applicationId}
           roundNumber={roundNumber}
@@ -584,7 +602,13 @@ function ScheduleForm({
             onSubmit never fired, no request was made, and there was no error to
             show. It read as "clicking Schedule does nothing". */}
         <Button type="submit" variant="primary" size="sm" disabled={!canSubmit || busy}>
-          {busy ? "Saving…" : mode === "reschedule" ? "Reschedule" : "Schedule"}
+          {busy
+            ? "Saving…"
+            : mode === "reschedule"
+              ? "Reschedule"
+              : isAi
+                ? "Add assessment"
+                : "Schedule"}
         </Button>
         <Button variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
           Cancel

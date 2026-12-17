@@ -8856,12 +8856,18 @@ export const appRouter = router({
         if (!ctx.tenantId) {
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
         }
-        return issueAiInterviewSessionLib(ctx.sql, {
+        const issued = await issueAiInterviewSessionLib(ctx.sql, {
           tenantId: ctx.tenantId,
           interviewId: input.interviewId,
           expiresInDays: input.expiresInDays,
           portalBaseUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3002",
         });
+        const emailedTo = await emailAiAssessmentLink(requireDb(ctx), ctx, {
+          interviewId: input.interviewId,
+          assessmentUrl: issued.interviewUrl,
+          expiresAt: issued.expiresAt,
+        });
+        return { ...issued, emailedTo };
       });
     }),
 
@@ -8946,7 +8952,7 @@ export const appRouter = router({
         ...(input.status ? [eq(interviews.status, input.status)] : []),
         ...(decoded
           ? [
-              dsql`(${interviews.scheduledStart}, ${interviews.id}) < (${decoded.scheduledStart}::timestamptz, ${decoded.id}::uuid)`,
+              dsql`(${INTERVIEW_SORT_AT}, ${interviews.id}) < (${decoded.sortAt}::timestamptz, ${decoded.id}::uuid)`,
             ]
           : []),
       ];
@@ -8957,7 +8963,7 @@ export const appRouter = router({
       const last = out[out.length - 1];
       const nextCursor =
         hasMore && last
-          ? encodeInterviewCursor(last.scheduledStart ?? new Date(0).toISOString(), last.id)
+          ? encodeInterviewCursor(last.scheduledStart ?? last.createdAt, last.id)
           : null;
       return { rows: out, nextCursor };
     }),
@@ -9719,6 +9725,12 @@ export const appRouter = router({
             id: interviews.id,
             status: interviews.status,
             scorecardTemplate: interviews.scorecardTemplate,
+            answersIn: dsql<boolean>`${interviews.mode} = 'ai_async' AND EXISTS (
+              SELECT 1 FROM public.ai_interview_sessions s
+              WHERE s.tenant_id = ${interviews.tenantId}
+                AND s.interview_id = ${interviews.id}
+                AND s.status = 'submitted'
+            )`,
           })
           .from(interviews)
           .where(eq(interviews.id, input.interviewId))
@@ -9733,7 +9745,8 @@ export const appRouter = router({
 
         // Full-submission is the default gate: every panelist must have
         // submitted their scorecard. A no-panel interview (count 0) also fails
-        // the gate — completing it needs the explicit force path.
+        // the gate — completing it needs the explicit force path. Except an AI
+        // assessment with no panel: it is done once the candidate's answers are in.
         const [counts] = await db
           .select({
             panelistCount: dsql<number>`count(*)::int`,
@@ -9750,7 +9763,8 @@ export const appRouter = router({
           .where(eq(interviewPanelists.interviewId, input.interviewId));
         const panelistCount = counts?.panelistCount ?? 0;
         const submittedCount = counts?.submittedCount ?? 0;
-        const allSubmitted = panelistCount > 0 && submittedCount === panelistCount;
+        const allSubmitted =
+          panelistCount > 0 ? submittedCount === panelistCount : iv.answersIn === true;
 
         if (!allSubmitted) {
           if (!input.force) {
@@ -20261,7 +20275,10 @@ export const appRouter = router({
       const now = Date.now();
       const items: CandidateInterviewRow[] = rows.map((r) => {
         const startMs = r.scheduledStart ? new Date(r.scheduledStart).getTime() : null;
-        const isUpcoming = r.status === "scheduled" && startMs !== null && startMs >= now;
+        // An AI assessment has no slot: it is upcoming for as long as it is open.
+        const isUpcoming =
+          r.status === "scheduled" &&
+          (r.mode === "ai_async" || (startMs !== null && startMs >= now));
         const shared = r.status === "completed" ? sharedByInterview.get(r.interviewId) : undefined;
         return {
           interviewId: r.interviewId,
@@ -30500,6 +30517,7 @@ async function buildRecruiterDashboardExtras(
              JOIN public.persons pe ON pe.tenant_id = c.tenant_id AND pe.id = c.person_id
              WHERE i.tenant_id = ${tenantId}::uuid AND i.status = 'scheduled'
                AND i.candidate_confirmed_at IS NULL
+               AND i.mode <> 'ai_async'
                AND i.created_at < now() - interval '48 hours'
              ORDER BY i.created_at ASC
              LIMIT 6`,
@@ -33976,7 +33994,7 @@ async function fetchInterviewDecisionSummary(
 /**
  * Shared read for the interview list surfaces (byApplication + upcoming).
  * Joins candidate name + role title and attaches the relational panel.
- * Ordered scheduled_start DESC, id DESC (keyset-compatible).
+ * Ordered by INTERVIEW_SORT_AT DESC, id DESC (keyset-compatible).
  */
 async function selectInterviewRows(
   db: NonNullable<HonoTRPCContext["db"]>,
@@ -34018,7 +34036,7 @@ async function selectInterviewRows(
     .innerJoin(requisitions, eq(requisitions.id, interviews.requisitionId))
     .innerJoin(positions, eq(positions.id, requisitions.positionId))
     .where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(interviews.scheduledStart), desc(interviews.id))
+    .orderBy(desc(INTERVIEW_SORT_AT), desc(interviews.id))
     .limit(limit);
 
   const panels = await fetchInterviewPanels(
@@ -34112,7 +34130,7 @@ async function doScheduleRound(
   input: {
     applicationId: string;
     roundNumber: number;
-    scheduledStart: string;
+    scheduledStart?: string;
     scheduledEnd?: string;
     durationMinutes?: number;
     mode?: InterviewMode;
@@ -34146,6 +34164,21 @@ async function doScheduleRound(
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: `No interview plan round ${input.roundNumber} on this requisition. Define the plan first.`,
+    });
+  }
+
+  const mode = input.mode ?? (plan.mode as InterviewMode);
+  // An AI assessment is taken in the candidate's own time: no slot, no panel
+  // required, and no "confirm attendance" invitation — the candidate hears from
+  // us once, with the assessment link, when the recruiter sends it. Checked
+  // here rather than in zod because the mode can come from the plan round.
+  const isAiRound = mode === "ai_async";
+  if (!isAiRound && (!input.scheduledStart || input.panelMembershipIds.length === 0)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: !input.scheduledStart
+        ? "Pick a date and time for this round."
+        : "Pick at least one panel member for this round.",
     });
   }
 
@@ -34183,7 +34216,6 @@ async function doScheduleRound(
     });
   }
 
-  const mode = input.mode ?? (plan.mode as InterviewMode);
   const durationMinutes = input.durationMinutes ?? plan.durationMinutes;
   // T2.2 / G07 — RESOLVE the round's scorecard rubric ONCE, here, from the
   // tenant's custom rubrics (falling back to the 4 code defaults) and SNAPSHOT it
@@ -34194,10 +34226,12 @@ async function doScheduleRound(
     plan.scorecardTemplate,
     tenantScorecardCriteria,
   );
-  const scheduledStart = new Date(input.scheduledStart);
-  const scheduledEnd = input.scheduledEnd
-    ? new Date(input.scheduledEnd)
-    : new Date(scheduledStart.getTime() + durationMinutes * 60_000);
+  const scheduledStart = !isAiRound && input.scheduledStart ? new Date(input.scheduledStart) : null;
+  const scheduledEnd = !scheduledStart
+    ? null
+    : input.scheduledEnd
+      ? new Date(input.scheduledEnd)
+      : new Date(scheduledStart.getTime() + durationMinutes * 60_000);
 
   let interviewId: string;
   try {
@@ -34245,6 +34279,31 @@ async function doScheduleRound(
     throw err;
   }
 
+  if (panelIds.length > 0) {
+    await db.insert(interviewPanelists).values(
+      panelIds.map((membershipId) => ({
+        tenantId: app.tenantId,
+        interviewId,
+        membershipId,
+        isLead: membershipId === input.leadMembershipId,
+      })),
+    );
+  }
+
+  await syncStageForRound(db, ctx, {
+    applicationId: input.applicationId,
+    tenantId: app.tenantId,
+    currentStage: app.currentStage,
+    scorecardTemplate: plan.scorecardTemplate,
+    roundName: plan.roundName,
+    createdByMembershipId,
+  });
+
+  // AI assessment: nothing to confirm and nothing to invite to yet.
+  if (!scheduledStart) {
+    return { interviewId, roundNumber: input.roundNumber, invitationSentTo: null };
+  }
+
   // Mint the confirm link AFTER the insert so subjectId is the real row id.
   // Expires 24h past the interview start (and always in the future).
   const expiresAt = new Date(Math.max(scheduledStart.getTime(), Date.now()) + 24 * 60 * 60 * 1000);
@@ -34258,24 +34317,6 @@ async function doScheduleRound(
     .update(interviews)
     .set({ confirmSignedLinkTokenHash: tokenHash, updatedAt: new Date() })
     .where(eq(interviews.id, interviewId));
-
-  await db.insert(interviewPanelists).values(
-    panelIds.map((membershipId) => ({
-      tenantId: app.tenantId,
-      interviewId,
-      membershipId,
-      isLead: membershipId === input.leadMembershipId,
-    })),
-  );
-
-  await syncStageForRound(db, ctx, {
-    applicationId: input.applicationId,
-    tenantId: app.tenantId,
-    currentStage: app.currentStage,
-    scorecardTemplate: plan.scorecardTemplate,
-    roundName: plan.roundName,
-    createdByMembershipId,
-  });
 
   let invitationSentTo: string | null = null;
   const meta = await fetchOfferEmailContext(db, input.applicationId);
@@ -34351,6 +34392,57 @@ async function doScheduleRound(
 }
 
 /**
+ * Email the candidate their AI assessment link. Best-effort: the link already
+ * exists and the recruiter has it on screen, so an email problem returns null
+ * (the UI then says to send it by hand) rather than failing the issue. Deduped
+ * on the expiry instant, so a re-issued link sends a fresh email.
+ */
+async function emailAiAssessmentLink(
+  db: NonNullable<HonoTRPCContext["db"]>,
+  ctx: HonoTRPCContext,
+  args: { interviewId: string; assessmentUrl: string; expiresAt: string },
+): Promise<string | null> {
+  try {
+    const [iv] = await db
+      .select({
+        tenantId: interviews.tenantId,
+        applicationId: interviews.applicationId,
+        roundName: interviews.roundName,
+      })
+      .from(interviews)
+      .where(eq(interviews.id, args.interviewId))
+      .limit(1);
+    if (!iv) return null;
+    const meta = await fetchOfferEmailContext(db, iv.applicationId);
+    if (!meta) return null;
+    const { timezone } = await loadSchedulingSettings(ctx.sql, iv.tenantId);
+    await enqueueNotification(db, {
+      tenantId: iv.tenantId,
+      recipientType: "candidate",
+      recipientEmail: meta.candidateEmail,
+      recipientCandidateId: meta.candidateId,
+      templateKey: "candidate.ai_assessment_invitation",
+      templateData: {
+        candidateName: meta.candidateName,
+        companyName: meta.companyName,
+        positionTitle: meta.positionTitle,
+        roundName: iv.roundName,
+        assessmentUrl: args.assessmentUrl,
+        expiresFormatted: formatInterviewWhen(new Date(args.expiresAt), timezone),
+      },
+      dedupKey: `ai_assessment_invitation:${args.interviewId}:${args.expiresAt}`,
+    });
+    return meta.candidateEmail;
+  } catch (err) {
+    ctx.log.warn(
+      { err, request_id: ctx.requestId, interview_id: args.interviewId },
+      "emailAiAssessmentLink: enqueue failed",
+    );
+    return null;
+  }
+}
+
+/**
  * Keep applications.current_stage honest when a round is booked.
  *
  * Scheduling used to write the interview and nothing else, so a candidate with
@@ -34416,21 +34508,27 @@ async function syncStageForRound(
 }
 
 /**
- * Keyset cursor for listUpcomingInterviews — (scheduled_start, id) of the
+ * What an interview sorts by: its slot, or — for an AI assessment, which has no
+ * slot — when it was created. Without the fallback a NULL start sorts first and
+ * drops out of the keyset comparison, so later pages would lose those rounds.
+ * Truncated to ms because the cursor carries an ISO string.
+ */
+const INTERVIEW_SORT_AT = dsql`date_trunc('milliseconds', COALESCE(${interviews.scheduledStart}, ${interviews.createdAt}))`;
+
+/**
+ * Keyset cursor for listUpcomingInterviews — (INTERVIEW_SORT_AT, id) of the
  * page's last row. Same base64url codec shape as the audit cursor.
  */
-function encodeInterviewCursor(scheduledStartIso: string, id: string): string {
-  return Buffer.from(`${scheduledStartIso}|${id}`, "utf8").toString("base64url");
+function encodeInterviewCursor(sortAtIso: string, id: string): string {
+  return Buffer.from(`${sortAtIso}|${id}`, "utf8").toString("base64url");
 }
-function decodeInterviewCursor(
-  cursor: string | undefined,
-): { scheduledStart: string; id: string } | null {
+function decodeInterviewCursor(cursor: string | undefined): { sortAt: string; id: string } | null {
   if (!cursor) return null;
   try {
     const raw = Buffer.from(cursor, "base64url").toString("utf8");
     const sep = raw.lastIndexOf("|");
     if (sep === -1) return null;
-    return { scheduledStart: raw.slice(0, sep), id: raw.slice(sep + 1) };
+    return { sortAt: raw.slice(0, sep), id: raw.slice(sep + 1) };
   } catch {
     return null;
   }
