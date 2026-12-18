@@ -94,6 +94,7 @@ import { TRPCError } from "@trpc/server";
 import { sql as poolSql } from "@hireops/db";
 import { getAIClient, resolveTenantAiSettingsDb } from "@hireops/ai-client";
 import {
+  AI_ASSESSMENT_CATEGORIES,
   AI_INTERVIEW_QUESTION_COUNT_MAX,
   AI_INTERVIEW_QUESTION_COUNT_MIN,
   AI_INTERVIEW_QUESTION_PROMPT_MAX,
@@ -104,6 +105,7 @@ import {
   coerceScorecardCriteria,
   resolveScorecardCriteria,
   summariseIntegrity,
+  type AiAssessmentMix,
   type AiInterviewQuestion,
   type AiInterviewSessionCard,
   type ScorecardCriterion,
@@ -111,7 +113,7 @@ import {
 import { loadAiInterviewPolicy } from "./policy-parameters";
 
 /** postgres.js tagged-template client (same shape as ctx.sql / poolSql). */
-type PgSqlClient = typeof poolSql;
+export type PgSqlClient = typeof poolSql;
 
 /**
  * Stamped onto every session this prompt produces.
@@ -253,12 +255,32 @@ export interface BuildAiInterviewQuestionsPromptInput {
   knockouts: AiInterviewKnockoutContext[];
   /** From `targetQuestionCount`. Passed in so the test can pin it. */
   questionCount: number;
+  /**
+   * Requisition-level question sets only: how many questions of each category.
+   * Absent leaves the per-round prompt byte-identical (its fixtures are keyed
+   * on the prompt hash).
+   */
+  mix?: AiAssessmentMix;
 }
 
 export interface BuiltAiInterviewQuestionsPrompt {
   system: string;
   user: string;
 }
+
+/**
+ * What each category means, written so none of them invites what the
+ * governance rules ban: communication is judged on what is explained, never on
+ * fluency or accent; aptitude is job reasoning, never a personality or IQ test.
+ */
+const MIX_SYSTEM_CLAUSE =
+  "Give every question a `category`. 'technical' asks for knowledge or hands-on " +
+  "practice the job description names. 'communication' gives a realistic situation " +
+  "from this role and asks what the candidate would say or write, and to whom; it is " +
+  "about the content of the message, never accent, fluency or style. 'aptitude' gives " +
+  "a short, self-contained work problem (an inconsistency, a priority call, a simple " +
+  "calculation) and asks the candidate to talk through their reasoning; it is never a " +
+  "puzzle, an IQ test or a personality question. Follow the QUESTION MIX exactly. ";
 
 /**
  * Build the system + user messages for the question-generation call. Pure —
@@ -316,6 +338,7 @@ export function buildAiInterviewQuestionsPrompt(
     "asking anything already answered by an application form, and do not repeat a " +
     "question in different words. Plain English, no jargon the job description " +
     "does not itself use. " +
+    (input.mix ? MIX_SYSTEM_CLAUSE : "") +
     "Return a JSON object only — no prose outside the JSON.";
 
   const lines: string[] = [
@@ -336,6 +359,14 @@ export function buildAiInterviewQuestionsPrompt(
     renderSkills(input.skills),
   ];
 
+  if (input.mix) {
+    lines.push(
+      "",
+      "QUESTION MIX — write exactly this many of each category",
+      ...AI_ASSESSMENT_CATEGORIES.map((c) => `  - ${c}: ${input.mix?.[c] ?? 0}`),
+    );
+  }
+
   if (input.jdText && input.jdText.trim().length > 0) {
     lines.push("", "JOB DESCRIPTION — text", input.jdText.slice(0, JD_TEXT_CAP));
   }
@@ -353,7 +384,8 @@ export function buildAiInterviewQuestionsPrompt(
     "{",
     '  "questions": [',
     '    { "prompt": "<the question, as the candidate will read it>",',
-    '      "rubricKey": "<a key copied exactly from the RUBRIC list>" }',
+    `      "rubricKey": "<a key copied exactly from the RUBRIC list>"${input.mix ? "," : " }"}`,
+    ...(input.mix ? ['      "category": "technical" | "communication" | "aptitude" }'] : []),
     `  ]  // exactly ${input.questionCount} items, every rubric key covered at least once`,
     "}",
   );
@@ -574,7 +606,7 @@ function competencyFocusOf(value: unknown): string[] {
  * asked for, which is the honest answer when the log write is what went
  * missing.
  */
-async function resolveUsedModel(
+export async function resolveUsedModel(
   sql: PgSqlClient,
   tenantId: string,
   requestId: string | null,
@@ -892,6 +924,7 @@ export interface GetSessionResult {
   session: AiInterviewSessionCard | null;
   rubric: { key: string; label: string }[];
   questionsEnabled: boolean;
+  defaultExpiryDays: number;
 }
 
 /**
@@ -917,5 +950,6 @@ export async function getSession(
     session: row.session_id ? toSessionCard(row, row.session_id, rubric) : null,
     rubric: rubric.map((c) => ({ key: c.key, label: c.label })),
     questionsEnabled: aiSettings.ai_interview_questions.enabled,
+    defaultExpiryDays: (await loadAiInterviewPolicy(input.tenantId)).linkExpiryDays,
   };
 }

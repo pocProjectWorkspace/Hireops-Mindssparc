@@ -9,6 +9,7 @@ import { renderTemplate } from "../src/render";
 import { EMAIL_TEMPLATE_CATALOG, EMAIL_TEMPLATE_SAMPLE_DATA } from "../src/catalog";
 
 const KEYS = [
+  "candidate.ai_assessment_invitation",
   "candidate.interview_slot_offer",
   "panelist.interview_scheduled",
   "panelist.interview_rescheduling",
@@ -33,6 +34,19 @@ describe("scheduling templates", () => {
     expect(r.html).toContain("Wed 5 Aug, 14:30 (UTC)");
     expect(r.html).toContain("https://portal.example/interviews/pick/token");
     expect(r.subject).toBe("Choose a time: Panel Round 1 for Plant Accountant");
+  });
+
+  it("AI assessment invitation carries the link and expiry, and discloses AI and recording", async () => {
+    const r = await renderTemplate(
+      "candidate.ai_assessment_invitation",
+      EMAIL_TEMPLATE_SAMPLE_DATA["candidate.ai_assessment_invitation"]!,
+    );
+    expect(r.html).toContain("https://portal.example/interviews/ai/token");
+    expect(r.text).toContain("Mon 4 Aug 2026, 3:00 PM IST");
+    expect(r.text).toContain("asked by AI software");
+    expect(r.text).toContain("Your answers are recorded");
+    expect(r.subject).toBe("Your Online assessment for Plant Accountant");
+    expect(r.attachments ?? []).toHaveLength(0);
   });
 
   it("slot offer explains a panellist's unavailability when that is the reason", async () => {

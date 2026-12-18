@@ -587,7 +587,8 @@ interface IssueRow {
  * acceptable, because nobody has used it. Once `started_at` is stamped it is
  * refused: replacing the token under a candidate mid-round would strand them
  * on a link that stops working between two answers, with a session that
- * cannot tell them why.
+ * cannot tell them why. A link that EXPIRED unopened can be re-sent the same
+ * way — otherwise a candidate who missed the window would need a new round.
  *
  * `interviews.recording_requested` is set to true here as part of issuing.
  * That is not a convenience: `canRecordInterview` requires the recruiter's
@@ -640,7 +641,7 @@ export async function issueSession(
         "question set before it can be put to a candidate.",
     });
   }
-  if (row.status !== "approved" && row.status !== "issued") {
+  if (row.status !== "approved" && row.status !== "issued" && row.status !== "expired") {
     throw new TRPCError({
       code: "CONFLICT",
       message:
@@ -682,7 +683,7 @@ export async function issueSession(
         updated_at = now()
     WHERE tenant_id = ${input.tenantId}
       AND id = ${row.session_id}
-      AND status IN ('approved', 'issued')
+      AND status IN ('approved', 'issued', 'expired')
       AND started_at IS NULL
     RETURNING id
   `;

@@ -30,7 +30,7 @@ const MODE_LABEL: Record<string, string> = {
   video: "Video",
   onsite: "On-site",
   phone: "Phone",
-  ai_async: "AI first round",
+  ai_async: "AI assessment",
 };
 
 type TabKey = "scheduled" | "overdue" | "completed";
@@ -157,7 +157,7 @@ function InterviewCardRow({
                 <span className="inline-flex items-center rounded-full bg-status-positive-50 px-2 py-0.5 text-[11px] font-medium text-status-positive-700">
                   ✓ Confirmed
                 </span>
-              ) : isScheduled ? (
+              ) : isScheduled && !isAiRound ? (
                 <span className="inline-flex items-center rounded-full bg-status-warning-50 px-2 py-0.5 text-[11px] font-medium text-status-warning-800">
                   ⧗ Pending confirmation
                 </span>
@@ -176,7 +176,11 @@ function InterviewCardRow({
         </div>
 
         <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
-          <div className="text-xs tabular-nums text-neutral-600">{fmtWhen(iv.scheduledStart)}</div>
+          <div className="text-xs tabular-nums text-neutral-600">
+            {isAiRound && !iv.scheduledStart
+              ? "In candidate's own time"
+              : fmtWhen(iv.scheduledStart)}
+          </div>
           {iv.needsRescheduleReason ? (
             <div className="max-w-[16rem] text-right text-xs font-medium text-status-warning-800">
               Needs rescheduling: {iv.needsRescheduleReason}
@@ -202,7 +206,7 @@ function InterviewCardRow({
               onClick={() => setShowAssessment((v) => !v)}
               className="text-xs font-medium text-brand-700 hover:underline"
             >
-              {showAssessment ? "Hide assessment" : "Assessment"}
+              {showAssessment ? "Hide all rounds" : "All rounds"}
             </button>
             <button
               type="button"
@@ -217,7 +221,7 @@ function InterviewCardRow({
                 onClick={() => setShowAiRound((v) => !v)}
                 className="text-xs font-medium text-brand-700 hover:underline"
               >
-                {showAiRound ? "Hide AI round" : "AI round"}
+                {showAiRound ? "Hide AI assessment" : "AI assessment"}
               </button>
             ) : null}
             <a

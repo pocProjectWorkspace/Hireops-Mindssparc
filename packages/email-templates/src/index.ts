@@ -15,6 +15,10 @@ export {
   InterviewInvitation,
   type InterviewInvitationProps,
 } from "./templates/interview-invitation";
+export {
+  AiAssessmentInvitation,
+  type AiAssessmentInvitationProps,
+} from "./templates/ai-assessment-invitation";
 export { InterviewCancelled, type InterviewCancelledProps } from "./templates/interview-cancelled";
 export {
   CandidateAccountActivation,

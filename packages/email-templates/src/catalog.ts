@@ -323,6 +323,63 @@ export const EMAIL_TEMPLATE_CATALOG: Record<TemplateKey, EmailTemplateCatalogEnt
     ],
   },
 
+  "candidate.ai_assessment_invitation": {
+    templateKey: "candidate.ai_assessment_invitation",
+    label: "AI assessment invitation",
+    description: "Sent to a candidate when a recruiter sends an AI assessment link.",
+    subject: {
+      defaultText: "Your {roundName} for {positionTitle}",
+      tokens: ["roundName", "positionTitle"],
+    },
+    slots: [
+      {
+        slotKey: "heading",
+        label: "Heading",
+        defaultText: "Your online assessment",
+        tokens: [],
+      },
+      {
+        slotKey: "greeting",
+        label: "Greeting",
+        defaultText: "Hi {candidateName},",
+        tokens: ["candidateName"],
+      },
+      {
+        slotKey: "intro",
+        label: "Intro paragraph",
+        defaultText:
+          "You're invited to complete the {roundName} for the {positionTitle} role at {companyName}. It's a short set of open questions asked by AI software, and you answer by voice or by typing.",
+        tokens: ["roundName", "positionTitle", "companyName"],
+      },
+      {
+        slotKey: "timing",
+        label: "Timing line",
+        defaultText:
+          "Take it whenever suits you before the link expires. There's no appointment to book.",
+        tokens: [],
+      },
+      {
+        slotKey: "ctaLabel",
+        label: "Button label",
+        defaultText: "Start assessment",
+        tokens: [],
+      },
+      {
+        slotKey: "privateNote",
+        label: "Recording and privacy note",
+        defaultText:
+          "A person at {companyName} reads every answer and makes the decision. Your answers are recorded, and you'll be asked for permission before you start. This link is private to you, so please don't share it.",
+        tokens: ["companyName"],
+      },
+      {
+        slotKey: "signOff",
+        label: "Sign-off",
+        defaultText: CANDIDATE_SIGN_OFF,
+        tokens: ["companyName"],
+      },
+    ],
+  },
+
   "candidate.interview_cancelled": {
     templateKey: "candidate.interview_cancelled",
     label: "Interview cancelled",
@@ -1381,6 +1438,14 @@ export const EMAIL_TEMPLATE_SAMPLE_DATA: Record<TemplateKey, Record<string, unkn
     durationMinutes: 60,
     meetingUrl: "https://meet.example/abc",
     confirmUrl: "https://portal.example/interviews/confirm/token",
+  },
+  "candidate.ai_assessment_invitation": {
+    candidateName: "Priya Sharma",
+    companyName: "Your organisation",
+    positionTitle: "Plant Accountant",
+    roundName: "Online assessment",
+    assessmentUrl: "https://portal.example/interviews/ai/token",
+    expiresFormatted: "Mon 4 Aug 2026, 3:00 PM IST",
   },
   "candidate.interview_cancelled": {
     candidateName: "Priya Sharma",

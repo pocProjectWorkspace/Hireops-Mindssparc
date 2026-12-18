@@ -27,7 +27,12 @@ const LINK_BUTTON_PRIMARY = "bg-brand-600 text-white shadow-1 hover:bg-brand-700
  * not couple it to the dashboard's local state.
  */
 
-const MODE_LABEL: Record<string, string> = { video: "Video", onsite: "On-site", phone: "Phone" };
+const MODE_LABEL: Record<string, string> = {
+  video: "Video",
+  onsite: "On-site",
+  phone: "Phone",
+  ai_async: "AI assessment",
+};
 
 /** The minimal shape InterviewCard needs — a structural subset of PanelInterviewRow
  * so PANEL-02's board can feed it its own rows without importing the full type. */

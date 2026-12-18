@@ -3067,19 +3067,22 @@ const isoDateTimeSchema = z
 /**
  * Schedule one round for an application. `roundNumber` selects the plan
  * round; mode / duration / panel default from that round but each can be
- * overridden. `panelMembershipIds` (≥1) is the concrete panel; `leadMembershipId`
+ * overridden. A start time and at least one panellist are required for every
+ * mode except `ai_async` (taken in the candidate's own time) — enforced by the
+ * procedure, since the mode may come from the plan round. `panelMembershipIds`
+ * is the concrete panel; `leadMembershipId`
  * (optional) must be one of them. A meeting URL is optional (video rounds).
  */
 export const scheduleInterviewInputSchema = z
   .object({
     applicationId: z.string().uuid(),
     roundNumber: z.number().int().min(1).max(20),
-    scheduledStart: isoDateTimeSchema,
+    scheduledStart: isoDateTimeSchema.optional(),
     scheduledEnd: isoDateTimeSchema.optional(),
     durationMinutes: z.number().int().min(15).max(480).optional(),
     mode: interviewModeSchema.optional(),
     meetingUrl: z.string().url().max(2000).optional(),
-    panelMembershipIds: z.array(z.string().uuid()).min(1).max(20),
+    panelMembershipIds: z.array(z.string().uuid()).max(20),
     leadMembershipId: z.string().uuid().optional(),
   })
   .refine((v) => !v.leadMembershipId || v.panelMembershipIds.includes(v.leadMembershipId), {
@@ -3442,6 +3445,8 @@ export const getAiInterviewSessionOutputSchema = z.object({
   /** The round's resolved rubric, available even before a session exists. */
   rubric: z.array(z.object({ key: z.string(), label: z.string() })),
   questionsEnabled: z.boolean(),
+  /** Tenant policy default for how long a link stays open (days). */
+  defaultExpiryDays: z.number().int(),
 });
 export type GetAiInterviewSessionInput = z.infer<typeof getAiInterviewSessionInputSchema>;
 export type GetAiInterviewSessionOutput = z.infer<typeof getAiInterviewSessionOutputSchema>;
@@ -3557,6 +3562,8 @@ export const issueAiInterviewSessionOutputSchema = z.object({
   session: aiInterviewSessionCardSchema,
   interviewUrl: z.string(),
   expiresAt: z.string(),
+  /** Where the link was emailed; null = not queued, send it by hand. */
+  emailedTo: z.string().nullable(),
 });
 export type IssueAiInterviewSessionInput = z.infer<typeof issueAiInterviewSessionInputSchema>;
 export type IssueAiInterviewSessionOutput = z.infer<typeof issueAiInterviewSessionOutputSchema>;

@@ -41,6 +41,7 @@ const MODE_OPTIONS: { value: InterviewMode; label: string }[] = [
   { value: "video", label: "Video" },
   { value: "onsite", label: "Onsite" },
   { value: "phone", label: "Phone" },
+  { value: "ai_async", label: "AI assessment" },
 ];
 
 type DraftRound = InterviewRoundTemplateRow & { competencyText: string };

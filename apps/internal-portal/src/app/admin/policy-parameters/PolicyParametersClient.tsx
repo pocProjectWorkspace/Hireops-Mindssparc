@@ -465,7 +465,7 @@ export function PolicyParametersClient({ initial }: { initial: Data }) {
       <Section
         block="aiInterviewPolicy"
         title="AI first-round interview"
-        description="Link lifetime and how many questions a round has. The platform keeps every round between 5 and 10 questions."
+        description="Link lifetime, how many questions a round has, and the starting mix and cut-off for a new role's AI assessment. Each role can change its own. The platform keeps every round between 5 and 10 questions."
         initial={initial.aiInterviewPolicy}
       >
         {(d, set, busy) => (
@@ -497,6 +497,42 @@ export function PolicyParametersClient({ initial }: { initial: Data }) {
               value={d.questionCountMax}
               onChange={(n) => set({ questionCountMax: n })}
               hint={range(A.questionCountMax)}
+              disabled={busy}
+            />
+            <NumberField
+              label="Technical questions"
+              value={d.mixTechnical}
+              onChange={(n) => set({ mixTechnical: n })}
+              hint={range(A.mixTechnical)}
+              disabled={busy}
+            />
+            <NumberField
+              label="Communication questions"
+              value={d.mixCommunication}
+              onChange={(n) => set({ mixCommunication: n })}
+              hint={range(A.mixCommunication)}
+              disabled={busy}
+            />
+            <NumberField
+              label="Aptitude questions"
+              value={d.mixAptitude}
+              onChange={(n) => set({ mixAptitude: n })}
+              hint={range(A.mixAptitude)}
+              disabled={busy}
+            />
+            <NumberField
+              label="Cut-off: AI score at least"
+              value={d.cutoffAiScore}
+              onChange={(n) => set({ cutoffAiScore: n })}
+              hint={`${range(A.cutoffAiScore)} 0 means not used.`}
+              disabled={busy}
+            />
+            <NumberField
+              label="Cut-off: must-haves met, at least"
+              suffix="%"
+              value={d.cutoffMustHavePct}
+              onChange={(n) => set({ cutoffMustHavePct: n })}
+              hint={`${range(A.cutoffMustHavePct, "%")} 0 means not used.`}
               disabled={busy}
             />
           </>

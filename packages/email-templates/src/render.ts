@@ -17,6 +17,10 @@ import {
   InterviewInvitation,
   type InterviewInvitationProps,
 } from "./templates/interview-invitation";
+import {
+  AiAssessmentInvitation,
+  type AiAssessmentInvitationProps,
+} from "./templates/ai-assessment-invitation";
 import { InterviewCancelled, type InterviewCancelledProps } from "./templates/interview-cancelled";
 import {
   CandidateAccountActivation,
@@ -268,6 +272,19 @@ export async function renderTemplate(
         html: await render(element),
         text: await render(element, { plainText: true }),
         ...(ics ? { attachments: [ics] } : {}),
+      };
+    }
+    case "candidate.ai_assessment_invitation": {
+      const props = data as unknown as AiAssessmentInvitationProps;
+      const element = AiAssessmentInvitation({ ...props, slots });
+      return {
+        subject: resolveSubject(
+          overrides?.subject,
+          { roundName: props.roundName, positionTitle: props.positionTitle },
+          `Your ${props.roundName} for ${props.positionTitle}`,
+        ),
+        html: await render(element),
+        text: await render(element, { plainText: true }),
       };
     }
     case "candidate.interview_cancelled": {

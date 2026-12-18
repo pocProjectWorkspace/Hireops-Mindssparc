@@ -17,6 +17,7 @@ import { BulkCvUploadButton } from "./BulkCvUploadDrawer";
 import { PublishPanel } from "./PublishPanel";
 import { ScreeningRulesEditor } from "./ScreeningRulesEditor";
 import { CvsReceivedPanel } from "./CvsReceivedPanel";
+import { AiAssessmentCard } from "./AiAssessmentCard";
 
 /**
  * REQ-02 — requisition detail view. Renders the requisition summary, JD,
@@ -377,6 +378,9 @@ export function RequisitionDetailView({
         <PublishPanel tenantSlug={r.tenantSlug} publicSlug={r.publicSlug} roleTitle={r.title} />
       ) : null}
       <CvsReceivedPanel requisitionId={requisitionId} />
+      {canManageInterviews && !["cancelled", "closed", "filled"].includes(r.status) ? (
+        <AiAssessmentCard requisitionId={requisitionId} />
+      ) : null}
 
       {/* JD */}
       <Card>

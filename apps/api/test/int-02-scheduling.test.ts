@@ -12,6 +12,9 @@
  *      use rejected; the confirmed row shows on listUpcomingInterviews.
  *   6. Role gating: hr_head (no manage role) is FORBIDDEN from scheduling +
  *      plan editing.
+ *   7. Every mode but ai_async still needs a time and a panel.
+ *   8. An AI assessment needs neither; its link is emailed, an expired link can
+ *      be re-sent, and it completes without a panel once the answers are in.
  *
  * Requires `pnpm db:seed:test-users` (recruiter1 / hrhead1 seeded).
  */
@@ -501,5 +504,84 @@ describe("INT-02 interview scheduling", () => {
       isErr(upsert) && upsert.error.data.code === "FORBIDDEN",
       "hr_head plan edit forbidden",
     );
+  });
+
+  it("7. a video round still needs a time and a panel", async () => {
+    await resetSchedulingState();
+    await ensurePlan();
+    for (const input of [
+      { panelMembershipIds: [recruiterMembershipId] },
+      { scheduledStart: futureStart(3), panelMembershipIds: [] },
+    ]) {
+      const res = await trpcMutation(
+        "scheduleInterview",
+        { applicationId: I2_APP, roundNumber: 1, ...input },
+        recruiterJwt,
+      );
+      assert.ok(isErr(res) && res.error.data.code === "BAD_REQUEST", JSON.stringify(res));
+    }
+  });
+
+  it("8. AI assessment: no slot or panel, link emailed, expired link re-sent, closes on answers", async () => {
+    await resetSchedulingState();
+    await ensurePlan();
+    const { interviewId, invitationSentTo } = data(
+      await trpcMutation<{ interviewId: string; invitationSentTo: string | null }>(
+        "scheduleInterview",
+        { applicationId: I2_APP, roundNumber: 1, mode: "ai_async", panelMembershipIds: [] },
+        recruiterJwt,
+      ),
+    );
+    assert.equal(invitationSentTo, null, "no confirm-attendance invitation");
+    const emails = () => poolSql<{ template_key: string; url: string | null }[]>`
+      SELECT template_key, template_data->>'assessmentUrl' AS url
+      FROM public.notification_outbox
+      WHERE tenant_id = ${tenantId} AND recipient_candidate_id = ${I2_CANDIDATE}
+    `;
+    assert.equal((await emails()).length, 0);
+
+    const list = data(
+      await trpcQuery<{ rows: { id: string; scheduledStart: string | null }[] }>(
+        "listUpcomingInterviews",
+        { status: "scheduled", limit: 100 },
+        recruiterJwt,
+      ),
+    );
+    const row = list.rows.find((r) => r.id === interviewId);
+    assert.ok(row, "a round without a slot is still listed");
+    assert.equal(row.scheduledStart, null);
+
+    // An approved set whose link lapsed unopened.
+    await poolSql`
+      INSERT INTO public.ai_interview_sessions
+        (tenant_id, interview_id, status, questions, approved_by_membership_id, approved_at,
+         questions_frozen_at, link_token_hash, expires_at)
+      VALUES (${tenantId}, ${interviewId}, 'expired',
+              ${JSON.stringify([{ key: "q1", prompt: "Tell us about it.", rubricKey: "general" }])}::jsonb,
+              ${recruiterMembershipId}, now(), now(), ${`int02-${interviewId}`}, now() - interval '1 day')
+    `;
+    const issued = data(
+      await trpcMutation<{ interviewUrl: string; emailedTo: string | null }>(
+        "issueAiInterviewSession",
+        { interviewId },
+        recruiterJwt,
+      ),
+    );
+    assert.equal(issued.emailedTo, "priya.int02@example.com");
+    const sent = await emails();
+    assert.deepEqual(
+      sent.map((e) => [e.template_key, e.url]),
+      [["candidate.ai_assessment_invitation", issued.interviewUrl]],
+    );
+
+    const early = await trpcMutation("completeInterview", { interviewId }, recruiterJwt);
+    assert.ok(isErr(early), "not complete until the answers are in");
+
+    await poolSql`
+      UPDATE public.ai_interview_sessions
+      SET status = 'submitted', started_at = now(), submitted_at = now()
+      WHERE tenant_id = ${tenantId} AND interview_id = ${interviewId}
+    `;
+    data(await trpcMutation("completeInterview", { interviewId }, recruiterJwt));
   });
 });

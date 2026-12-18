@@ -38,6 +38,11 @@ const DISPLAY_BY_TEMPLATE: Record<string, CandidateNotificationDisplay> = {
     title: "Interview scheduled",
     fallbackBody: "An interview has been scheduled. Open Interviews for the details.",
   },
+  "candidate.ai_assessment_invitation": {
+    category: "interview",
+    title: "Online assessment ready",
+    fallbackBody: "You have an online assessment to complete. Use the link in your email.",
+  },
   "candidate.interview_cancelled": {
     category: "interview",
     title: "Interview cancelled",

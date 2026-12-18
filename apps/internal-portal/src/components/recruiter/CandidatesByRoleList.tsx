@@ -9,6 +9,7 @@ import {
   type ApplicationStage,
   type ApplicationSource,
   type BulkMoveApplicationsOutput,
+  type SendAiAssessmentsOutput,
   type CandidateListFilter,
   type CandidateListSort,
   type IrisProvenanceRow,
@@ -45,6 +46,7 @@ import {
   useScreeningScoreBands,
   useScreeningScoreVisible,
 } from "@/components/ScreeningScoreProvider";
+import { AssessmentSendResult } from "@/components/requisitions/AiAssessmentCard";
 import { BulkActionsBar, skipReasonLabel, type BulkSelection } from "./BulkActionsBar";
 import { ListPager } from "./ListPager";
 import {
@@ -495,6 +497,7 @@ export function CandidatesByRoleList({
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const [allMatching, setAllMatching] = useState(false);
   const [lastResult, setLastResult] = useState<BulkMoveApplicationsOutput | null>(null);
+  const [assessmentResult, setAssessmentResult] = useState<SendAiAssessmentsOutput | null>(null);
   const { open, candidateId } = useDrawerRouting();
 
   const dSearch = useDebounced(search.trim());
@@ -789,6 +792,16 @@ export function CandidatesByRoleList({
         />
       ) : null}
 
+      {assessmentResult ? (
+        <div className="mb-3">
+          <AssessmentSendResult
+            result={assessmentResult}
+            names={nameById}
+            onDismiss={() => setAssessmentResult(null)}
+          />
+        </div>
+      ) : null}
+
       {selection ? (
         <BulkActionsBar
           selection={selection}
@@ -796,6 +809,13 @@ export function CandidatesByRoleList({
           previewRequisitionId={previewRequisitionId}
           onDone={(res) => {
             setLastResult(res);
+            setAssessmentResult(null);
+            setChecked(new Set());
+            setAllMatching(false);
+          }}
+          onAssessmentsSent={(res) => {
+            setAssessmentResult(res);
+            setLastResult(null);
             setChecked(new Set());
             setAllMatching(false);
           }}

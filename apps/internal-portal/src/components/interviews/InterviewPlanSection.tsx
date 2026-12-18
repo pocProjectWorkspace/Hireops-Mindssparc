@@ -12,7 +12,7 @@ import { trpc } from "@/lib/trpc-client";
  * (upsertInterviewPlan). Read-only for non-managers or a terminal requisition.
  */
 
-type Mode = "video" | "onsite" | "phone";
+type Mode = "video" | "onsite" | "phone" | "ai_async";
 type Scorecard = "technical" | "manager" | "hr" | "general";
 
 interface EditableRound {
@@ -33,6 +33,7 @@ const MODE_OPTIONS = [
   { value: "video", label: "Video" },
   { value: "onsite", label: "On-site" },
   { value: "phone", label: "Phone" },
+  { value: "ai_async", label: "AI assessment" },
 ];
 const SCORECARD_OPTIONS = [
   { value: "technical", label: "Technical" },
@@ -74,6 +75,7 @@ export function InterviewPlanSection({
   const members = trpc.listTenantMemberships.useQuery(undefined, { enabled: canManage });
   // T3.3 / G16 — the tenant's non-archived panel pools, for the per-round picker.
   const pools = trpc.listPanelPools.useQuery({}, { enabled: canManage });
+  const utils = trpc.useUtils();
   const upsert = trpc.upsertInterviewPlan.useMutation();
 
   const [rounds, setRounds] = useState<EditableRound[] | null>(null);
@@ -200,6 +202,8 @@ export function InterviewPlanSection({
         })),
       });
       setNotice(`Saved ${res.roundCount} round${res.roundCount === 1 ? "" : "s"}.`);
+      // The AI assessment card depends on the AI round and its scorecard.
+      void utils.getRequisitionAiAssessment.invalidate({ requisitionId });
       await plan.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save the plan.");
@@ -276,6 +280,11 @@ export function InterviewPlanSection({
                   value={r.mode}
                   disabled={!canManage}
                   onValueChange={(v) => update(idx, { mode: v as Mode })}
+                  hint={
+                    r.mode === "ai_async"
+                      ? "Taken in the candidate's own time through an emailed link. A panel is optional."
+                      : undefined
+                  }
                 />
                 <Select
                   label="Scorecard"

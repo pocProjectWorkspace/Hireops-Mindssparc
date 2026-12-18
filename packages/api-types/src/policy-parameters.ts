@@ -311,19 +311,45 @@ export const AI_INTERVIEW_POLICY_GUARDRAILS = {
   linkExpiryDays: guard(1, 30, 7),
   questionCountMin: guard(5, 10, 5),
   questionCountMax: guard(5, 10, 10),
+  // Starting point for a requisition's AI assessment; each role can change it.
+  mixTechnical: guard(0, 10, 3),
+  mixCommunication: guard(0, 10, 1),
+  mixAptitude: guard(0, 10, 2),
+  /** 0 = this cut-off is not used. */
+  cutoffAiScore: guard(0, 100, 70),
+  cutoffMustHavePct: guard(0, 100, 0),
 } as const;
 export const AI_INTERVIEW_LANGUAGES = ["en"] as const;
 
 const G_A = AI_INTERVIEW_POLICY_GUARDRAILS;
+
+/** The platform's 5–10 questions per round, applied to a mix. */
+function mixTotalAllowed(p: {
+  mixTechnical: number;
+  mixCommunication: number;
+  mixAptitude: number;
+}): boolean {
+  const total = p.mixTechnical + p.mixCommunication + p.mixAptitude;
+  return total >= G_A.questionCountMin.min && total <= G_A.questionCountMax.max;
+}
+
 export const aiInterviewPolicyWriteSchema = z
   .object({
     linkExpiryDays: intIn(G_A.linkExpiryDays),
     questionCountMin: intIn(G_A.questionCountMin),
     questionCountMax: intIn(G_A.questionCountMax),
     language: z.enum(AI_INTERVIEW_LANGUAGES),
+    mixTechnical: intIn(G_A.mixTechnical),
+    mixCommunication: intIn(G_A.mixCommunication),
+    mixAptitude: intIn(G_A.mixAptitude),
+    cutoffAiScore: intIn(G_A.cutoffAiScore),
+    cutoffMustHavePct: intIn(G_A.cutoffMustHavePct),
   })
   .refine((p) => p.questionCountMin <= p.questionCountMax, {
     message: "The minimum question count cannot exceed the maximum.",
+  })
+  .refine((p) => mixTotalAllowed(p), {
+    message: "The question mix must add up to between 5 and 10 questions.",
   });
 export type AiInterviewPolicy = z.infer<typeof aiInterviewPolicyWriteSchema>;
 
@@ -335,12 +361,27 @@ export function resolveAiInterviewPolicy(raw: unknown): AiInterviewPolicy {
   const r = rec(raw);
   const min = clampPolicyNumber(r.questionCountMin, G_A.questionCountMin);
   const max = clampPolicyNumber(r.questionCountMax, G_A.questionCountMax);
+  const mix = {
+    mixTechnical: clampPolicyNumber(r.mixTechnical, G_A.mixTechnical),
+    mixCommunication: clampPolicyNumber(r.mixCommunication, G_A.mixCommunication),
+    mixAptitude: clampPolicyNumber(r.mixAptitude, G_A.mixAptitude),
+  };
   return {
     linkExpiryDays: clampPolicyNumber(r.linkExpiryDays, G_A.linkExpiryDays),
     // An inverted pair collapses to the max rather than throwing.
     questionCountMin: Math.min(min, max),
     questionCountMax: max,
     language: pickEnum(r.language, AI_INTERVIEW_LANGUAGES, "en"),
+    // A mix outside 5–10 questions falls back as a whole: no single part is wrong.
+    ...(mixTotalAllowed(mix)
+      ? mix
+      : {
+          mixTechnical: G_A.mixTechnical.default,
+          mixCommunication: G_A.mixCommunication.default,
+          mixAptitude: G_A.mixAptitude.default,
+        }),
+    cutoffAiScore: clampPolicyNumber(r.cutoffAiScore, G_A.cutoffAiScore),
+    cutoffMustHavePct: clampPolicyNumber(r.cutoffMustHavePct, G_A.cutoffMustHavePct),
   };
 }
 

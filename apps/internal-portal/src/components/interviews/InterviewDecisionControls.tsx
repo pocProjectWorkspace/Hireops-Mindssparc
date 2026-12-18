@@ -75,7 +75,15 @@ export function InterviewDecisionControls({
 
   const submitted = interview.panel.filter((p) => p.feedbackState === "submitted").length;
   const total = interview.panel.length;
-  const allSubmitted = total > 0 && submitted === total;
+  // An AI assessment with no reviewers is done once the candidate's answers are
+  // in; completeInterview applies the same rule. Shares the AI card's query.
+  const aiNoPanel = interview.mode === "ai_async" && total === 0;
+  const aiSession = trpc.getAiInterviewSession.useQuery(
+    { interviewId: interview.id },
+    { enabled: aiNoPanel && interview.status === "scheduled" },
+  );
+  const answersIn = aiSession.data?.session?.status === "submitted";
+  const allSubmitted = aiNoPanel ? answersIn : total > 0 && submitted === total;
   const busy = complete.isPending || noShow.isPending || advance.isPending;
   const err = complete.error?.message ?? noShow.error?.message ?? advance.error?.message ?? null;
 
@@ -84,7 +92,11 @@ export function InterviewDecisionControls({
     return (
       <div className="mt-2 space-y-2 border-t border-neutral-100 pt-2">
         <p className="text-xs text-neutral-500">
-          Scorecards submitted: {submitted}/{total || "—"}
+          {aiNoPanel
+            ? answersIn
+              ? "The candidate's answers are in."
+              : "Waiting for the candidate's answers."
+            : `Scorecards submitted: ${submitted}/${total || "—"}`}
         </p>
         {allSubmitted ? (
           <div className="flex items-center gap-2">
@@ -124,8 +136,11 @@ export function InterviewDecisionControls({
             {showForce ? (
               <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/60 p-2">
                 <p className="text-xs text-neutral-600">
-                  Not every panelist has submitted. Give a reason to complete early (at least 15
-                  characters; it is kept with the round).
+                  {aiNoPanel
+                    ? "The candidate hasn't finished the assessment."
+                    : "Not every panelist has submitted."}{" "}
+                  Give a reason to complete early (at least 15 characters; it is kept with the
+                  round).
                 </p>
                 <input
                   type="text"

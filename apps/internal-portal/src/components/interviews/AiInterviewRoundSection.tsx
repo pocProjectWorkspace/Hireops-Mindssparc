@@ -9,7 +9,7 @@ import { AiInterviewEvidencePanel } from "./AiInterviewEvidencePanel";
 import type { AiInterviewSessionCard, AiInterviewSessionStatus } from "@hireops/api-types";
 
 /**
- * B1 — the recruiter's AI first-round card for ONE `ai_async` interview.
+ * B1 — the recruiter's AI assessment card for ONE `ai_async` interview.
  *
  * The N4 API already walks generate → approve → issue; this is the only
  * product surface that reaches it. The ladder is deliberately human-gated:
@@ -71,8 +71,13 @@ function questionOrder(key: string): number {
 
 export function AiInterviewRoundSection({ interviewId }: { interviewId: string }) {
   const utils = trpc.useUtils();
-  const [expiresInDays, setExpiresInDays] = useState("7");
-  const [issued, setIssued] = useState<{ interviewUrl: string; expiresAt: string } | null>(null);
+  // "" = the tenant's default link expiry, until the recruiter picks another.
+  const [expiresInDays, setExpiresInDays] = useState("");
+  const [issued, setIssued] = useState<{
+    interviewUrl: string;
+    expiresAt: string;
+    emailedTo: string | null;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const q = trpc.getAiInterviewSession.useQuery({ interviewId });
@@ -83,20 +88,25 @@ export function AiInterviewRoundSection({ interviewId }: { interviewId: string }
   const issue = trpc.issueAiInterviewSession.useMutation({
     onSuccess: (res) => {
       // Component state only — see header.
-      setIssued({ interviewUrl: res.interviewUrl, expiresAt: res.expiresAt });
+      setIssued({
+        interviewUrl: res.interviewUrl,
+        expiresAt: res.expiresAt,
+        emailedTo: res.emailedTo,
+      });
       invalidate();
     },
   });
 
   if (q.isLoading) {
-    return <p className="mt-2 text-xs text-neutral-500">Loading AI round…</p>;
+    return <p className="mt-2 text-xs text-neutral-500">Loading AI assessment…</p>;
   }
   if (q.error) {
     return <p className="mt-2 text-xs text-status-error-700">{q.error.message}</p>;
   }
   if (!q.data) return null;
 
-  const { session, rubric, questionsEnabled } = q.data;
+  const { session, rubric, questionsEnabled, defaultExpiryDays } = q.data;
+  const expiry = expiresInDays || String(defaultExpiryDays);
   const busy = generate.isPending || approve.isPending || issue.isPending;
   const mutationError =
     generate.error?.message ?? approve.error?.message ?? issue.error?.message ?? null;
@@ -115,7 +125,7 @@ export function AiInterviewRoundSection({ interviewId }: { interviewId: string }
   return (
     <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50/60 p-3 text-xs">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-neutral-700">AI first round</span>
+        <span className="font-semibold text-neutral-700">AI assessment</span>
         {session ? (
           <Badge tone={STATUS_TONE[session.status]}>{STATUS_LABEL[session.status]}</Badge>
         ) : null}
@@ -149,11 +159,11 @@ export function AiInterviewRoundSection({ interviewId }: { interviewId: string }
           generating={generate.isPending}
           approving={approve.isPending}
           issuing={issue.isPending}
-          expiresInDays={expiresInDays}
+          expiresInDays={expiry}
           onExpiresChange={setExpiresInDays}
           onRegenerate={() => generate.mutate({ interviewId })}
           onApprove={() => approve.mutate({ interviewId })}
-          onIssue={() => issue.mutate({ interviewId, expiresInDays: parseInt(expiresInDays, 10) })}
+          onIssue={() => issue.mutate({ interviewId, expiresInDays: parseInt(expiry, 10) })}
         />
       )}
 
@@ -178,8 +188,9 @@ export function AiInterviewRoundSection({ interviewId }: { interviewId: string }
           </div>
           <p className="mt-1 text-neutral-500">Expires {fmtWhen(issued.expiresAt)}</p>
           <p className="mt-1 text-neutral-600">
-            Shown once. Copy it now and send it to the candidate yourself — the pilot&apos;s email
-            is in test mode.
+            {issued.emailedTo
+              ? `We're emailing this link to ${issued.emailedTo}. It's shown here once, in case you also want to share it yourself.`
+              : "We couldn't email this link. Copy it now and send it to the candidate yourself; it's shown only once."}
           </p>
         </div>
       ) : null}
@@ -215,7 +226,6 @@ function SessionBody({
   onIssue: () => void;
 }) {
   const { status } = session;
-  const answering = status === "issued" || status === "in_progress";
 
   return (
     <div>
@@ -237,23 +247,37 @@ function SessionBody({
           <p className="text-neutral-500">
             Approved by {session.approvedByName ?? "a team member"} · {fmtWhen(session.approvedAt)}
           </p>
-          <div className="max-w-[12rem]">
-            <Select
-              label="Link valid for"
-              size="sm"
-              options={EXPIRY_OPTIONS}
-              value={expiresInDays}
-              onValueChange={onExpiresChange}
-              disabled={busy}
-            />
-          </div>
-          <Button variant="primary" size="sm" disabled={busy} onClick={onIssue}>
-            {issuing ? "Issuing…" : "Issue candidate link"}
-          </Button>
+          <SendLink
+            label="Email assessment link"
+            expiresInDays={expiresInDays}
+            onExpiresChange={onExpiresChange}
+            busy={busy}
+            sending={issuing}
+            onSend={onIssue}
+          />
         </div>
       ) : null}
 
-      {answering ? <p className="mt-3 text-neutral-500">{RECORDING_HINT}</p> : null}
+      {/* Lost or expired link, candidate not started: a new one replaces it. */}
+      {status === "issued" || status === "expired" ? (
+        <div className="mt-3 space-y-2">
+          <p className="text-neutral-500">
+            {status === "issued"
+              ? "The candidate hasn't started yet. Sending a new link stops the old one working."
+              : "The link has expired. You can send a new one if the candidate hadn't started."}
+          </p>
+          <SendLink
+            label="Send a new link"
+            expiresInDays={expiresInDays}
+            onExpiresChange={onExpiresChange}
+            busy={busy}
+            sending={issuing}
+            onSend={onIssue}
+          />
+        </div>
+      ) : null}
+
+      {status === "in_progress" ? <p className="mt-3 text-neutral-500">{RECORDING_HINT}</p> : null}
 
       {status === "in_progress" ? <IntegrityLine integrity={session.integrity} /> : null}
 
@@ -266,15 +290,48 @@ function SessionBody({
           integrity={<IntegrityLine integrity={session.integrity} />}
         />
       ) : null}
-
-      {status === "expired" || status === "cancelled" ? (
-        <div className="mt-3">
-          <Button variant="secondary" size="sm" disabled={busy} onClick={onRegenerate}>
-            {generating ? "Regenerating…" : "Regenerate"}
-          </Button>
-        </div>
-      ) : null}
     </div>
+  );
+}
+
+function SendLink({
+  label,
+  expiresInDays,
+  onExpiresChange,
+  busy,
+  sending,
+  onSend,
+}: {
+  label: string;
+  expiresInDays: string;
+  onExpiresChange: (v: string) => void;
+  busy: boolean;
+  sending: boolean;
+  onSend: () => void;
+}) {
+  // The tenant default can be any 1–30 days, so make sure it is on the list.
+  const options = EXPIRY_OPTIONS.some((o) => o.value === expiresInDays)
+    ? EXPIRY_OPTIONS
+    : [
+        ...EXPIRY_OPTIONS,
+        { value: expiresInDays, label: plural(Number(expiresInDays), "day", "days") },
+      ].sort((a, b) => Number(a.value) - Number(b.value));
+  return (
+    <>
+      <div className="max-w-[12rem]">
+        <Select
+          label="Link valid for"
+          size="sm"
+          options={options}
+          value={expiresInDays}
+          onValueChange={onExpiresChange}
+          disabled={busy}
+        />
+      </div>
+      <Button variant="primary" size="sm" disabled={busy} onClick={onSend}>
+        {sending ? "Sending…" : label}
+      </Button>
+    </>
   );
 }
 
