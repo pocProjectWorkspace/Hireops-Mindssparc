@@ -11,7 +11,33 @@ import {
   buildAiInterviewQuestionsPrompt,
   type BuildAiInterviewQuestionsPromptInput,
 } from "../src/lib/ai-interview-questions";
-import { requisitionAiQuestionsAiSchema } from "../src/lib/requisition-ai-assessment";
+import {
+  fitQuestionsToMix,
+  requisitionAiQuestionsAiSchema,
+} from "../src/lib/requisition-ai-assessment";
+
+describe("fitQuestionsToMix", () => {
+  const mix = { technical: 3, communication: 1, aptitude: 2 };
+  const cat = { t: "technical", c: "communication", a: "aptitude" } as const;
+  const make = (cats: string) =>
+    [...cats].map((c, i) => ({ id: i, category: cat[c as keyof typeof cat] }));
+  const ids = (cats: string) => fitQuestionsToMix(make(cats), mix)?.map((q) => q.id) ?? null;
+
+  it("keeps a draft that already matches", () => {
+    expect(ids("tttcaa")).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("drops the extras of a category, keeping the first ones in order", () => {
+    // The first live run: 8 questions came back for a mix of 6.
+    expect(ids("tttcaatt")).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(ids("catatcta")).toEqual([0, 1, 2, 3, 4, 6]);
+  });
+
+  it("is null when a category came back short", () => {
+    expect(ids("ttttaa")).toBeNull();
+    expect(ids("tttca")).toBeNull();
+  });
+});
 
 const rubric = [
   { key: "skills", label: "Job skills" },
@@ -47,7 +73,8 @@ describe("question prompt with a category mix", () => {
     expect(user).toContain("  - communication: 1");
     expect(user).toContain("  - aptitude: 2");
     expect(user).toContain('"category": "technical" | "communication" | "aptitude"');
-    expect(user).toContain("exactly 6 items");
+    expect(user).toContain("exactly 6 items, as many rubric keys covered as that allows");
+    expect(user).toContain("Never write more than this total");
     // The governance line: content, not delivery; reasoning, not a test of the person.
     expect(system).toContain("never accent, fluency or style");
     expect(system).toContain("never a puzzle, an IQ test or a personality question");
