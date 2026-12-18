@@ -25,6 +25,7 @@ import {
   AI_INTERVIEW_QUESTION_COUNT_MAX,
   AI_INTERVIEW_QUESTION_COUNT_MIN,
   AI_INTERVIEW_QUESTION_PROMPT_MAX,
+  AI_ASSESSMENT_TIME_LIMIT_DEFAULT_MINUTES,
   aiAssessmentCategorySchema,
   aiAssessmentMixSchema,
   aiAssessmentMixTotal,
@@ -101,6 +102,7 @@ interface SetupRow {
   questions: unknown;
   cutoff_ai_score: number | null;
   cutoff_must_have_pct: number | null;
+  time_limit_minutes: number | null;
   approved_by_name: string | null;
   approved_at: Date | string | null;
   updated_at: Date | string | null;
@@ -119,6 +121,7 @@ async function loadSetup(
     SELECT r.jd_version_id, jv.jd_text, p.title AS position_title,
            pl.round_number, pl.round_name, pl.scorecard_template, pl.competency_focus,
            a.status, a.mix, a.questions, a.cutoff_ai_score, a.cutoff_must_have_pct,
+           a.time_limit_minutes,
            COALESCE(u.display_name, NULLIF(split_part(au.email, '@', 1), '')) AS approved_by_name,
            a.approved_at, a.updated_at
     FROM public.requisitions r
@@ -228,6 +231,7 @@ export async function getRequisitionAssessment(
     staleQuestionKeys: questions.filter((q) => !keys.has(q.rubricKey)).map((q) => q.key),
     // A hidden score is not offered as a cut-off either.
     cutoff: aiSettings.screeningScoreVisible ? cutoff : { ...cutoff, aiScore: null },
+    timeLimitMinutes: row.time_limit_minutes ?? AI_ASSESSMENT_TIME_LIMIT_DEFAULT_MINUTES,
     approvedByName: row.approved_by_name,
     approvedAt: iso(row.approved_at),
     updatedAt: iso(row.updated_at),
@@ -428,6 +432,35 @@ export async function approveRequisitionQuestions(
 }
 
 /**
+ * AIA-TIMER-1 — set how long a candidate has once they start. Only affects
+ * assessments sent afterwards (each session keeps its own copy), and does NOT
+ * touch the approval: the limit is not part of what was approved.
+ *
+ * Deliberately leaves `updated_at` alone. That column is the concurrency
+ * token for the QUESTIONS (save / approve), and a time-limit change must not
+ * make a colleague's in-flight approval fail as "someone else changed these
+ * questions". The audit trigger still records the change.
+ */
+export async function setRequisitionTimeLimit(
+  sql: PgSqlClient,
+  input: { tenantId: string; requisitionId: string; timeLimitMinutes: number },
+): Promise<RequisitionAiAssessmentView> {
+  const [updated] = await sql<{ id: string }[]>`
+    UPDATE public.requisition_ai_assessments
+    SET time_limit_minutes = ${input.timeLimitMinutes}
+    WHERE tenant_id = ${input.tenantId} AND requisition_id = ${input.requisitionId}
+    RETURNING id
+  `;
+  if (!updated) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Set up the assessment questions first, then choose the time limit.",
+    });
+  }
+  return getRequisitionAssessment(sql, input);
+}
+
+/**
  * Give a newly scheduled AI round the requisition's approved questions, so
  * nobody has to approve the same set again per candidate. The approval carried
  * over is the real one: who approved the set, and when.
@@ -470,6 +503,9 @@ export async function attachApprovedQuestions(
     approvedAt: set.approvedAt,
     model: set.model,
     promptVersion: set.promptVersion,
+    // AIA-TIMER-1 — the limit is frozen onto the session here, with the
+    // questions; a later change on the requisition does not reach it.
+    timeLimitMinutes: set.timeLimitMinutes,
   });
   return true;
 }

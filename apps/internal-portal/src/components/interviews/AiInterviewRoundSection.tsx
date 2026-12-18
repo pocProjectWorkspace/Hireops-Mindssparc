@@ -140,6 +140,8 @@ export function AiInterviewRoundSection({ interviewId }: { interviewId: string }
         {session ? (
           <Badge tone={STATUS_TONE[session.status]}>{STATUS_LABEL[session.status]}</Badge>
         ) : null}
+        {/* AIA-TIMER-1 — a fact, in a neutral tone: not a verdict. */}
+        {session?.timedOutAt ? <Badge tone="neutral">Ran out of time</Badge> : null}
       </div>
 
       {!questionsEnabled ? (
@@ -275,7 +277,9 @@ function SessionBody({
           <p className="text-neutral-500">
             {status === "issued"
               ? "The candidate hasn't started yet. Sending a new link stops the old one working."
-              : "The link has expired. You can send a new one if the candidate hadn't started."}
+              : session.timedOutAt
+                ? "The candidate started but ran out of time before saving any answer."
+                : "The link has expired. You can send a new one if the candidate hadn't started."}
           </p>
           <SendLink
             label="Send a new link"
@@ -288,7 +292,11 @@ function SessionBody({
         </div>
       ) : null}
 
-      {status === "in_progress" ? <p className="mt-3 text-neutral-500">{RECORDING_HINT}</p> : null}
+      {status === "in_progress" && !session.timedOutAt ? (
+        <p className="mt-3 text-neutral-500">{RECORDING_HINT}</p>
+      ) : null}
+
+      {status === "in_progress" || status === "submitted" ? <TimingLine session={session} /> : null}
 
       {status === "in_progress" ? <IntegrityLine integrity={session.integrity} /> : null}
 
@@ -373,6 +381,31 @@ function IntegrityLine({ integrity }: { integrity: AiInterviewSessionCard["integ
       <span>{text}</span>
     </div>
   );
+}
+
+/**
+ * AIA-TIMER-1 — the time limit and how long the candidate took. Neutral, for
+ * the reader only: it feeds no score and nothing in the evidence report.
+ */
+function TimingLine({ session }: { session: AiInterviewSessionCard }) {
+  const { timeLimitMinutes, startedAt, submittedAt, timedOutAt } = session;
+  const parts: string[] = [];
+  if (timeLimitMinutes) parts.push(`Time limit ${timeLimitMinutes} min`);
+  const end = timedOutAt ?? submittedAt;
+  if (startedAt && end) {
+    const ms = new Date(end).getTime() - new Date(startedAt).getTime();
+    if (Number.isFinite(ms) && ms > 0) parts.push(`time taken ${fmtDuration(ms)}`);
+  }
+  if (timedOutAt) {
+    parts.push(
+      session.status === "submitted"
+        ? "ran out of time, answers given in time were submitted"
+        : "ran out of time before any answer was saved",
+    );
+  }
+  if (parts.length === 0) return null;
+  const text = parts.join(" · ");
+  return <p className="mt-2 text-neutral-600">{text.charAt(0).toUpperCase() + text.slice(1)}</p>;
 }
 
 function plural(n: number, one: string, many: string): string {

@@ -15,6 +15,7 @@ import {
   AI_INTERVIEW_LINK_ACTION,
   createAnswerUploadUrl,
   expireIfLapsed,
+  finaliseIfTimedOut,
   loadSessionByTokenHash,
   recordAnswer,
   recordIntegrityEvents,
@@ -462,8 +463,10 @@ async function resolveAiSession(
     };
   }
   // Lazy expiry, stamped on access — see the lib header for why there is no
-  // sweep. Runs before every read AND every write.
-  const row = await expireIfLapsed(poolSql, found);
+  // sweep. Runs before every read AND every write. AIA-TIMER-1: a timed
+  // assessment past its deadline + grace is finalised as submitted first, so
+  // what was answered in time is never lost to a later link expiry.
+  const row = await expireIfLapsed(poolSql, await finaliseIfTimedOut(poolSql, found));
   return { ok: true, row, tokenHash: verify.payload.tokenHash };
 }
 
@@ -489,6 +492,7 @@ const REFUSAL_STATUS: Record<CandidateRefusal, 400 | 403 | 409> = {
   media_shrank: 400,
   content_type_changed: 409,
   invalid_integrity_events: 400,
+  time_up: 409,
 };
 
 /** Turn a lib refusal into the HTTP answer + the audit row it deserves. */

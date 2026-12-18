@@ -14,6 +14,13 @@ import {
   type RoundRecorder,
 } from "./round-recorder";
 import { requestFullscreenQuietly, useIntegrityLog, type IntegrityLog } from "./use-integrity-log";
+import {
+  formatRemaining,
+  remainingOnServerClock,
+  timerWarning,
+  warningAnnouncement,
+  type TimerWarning,
+} from "./assessment-timer";
 
 /**
  * N4.3b — the AI first round as the candidate walks it.
@@ -64,6 +71,15 @@ import { requestFullscreenQuietly, useIntegrityLog, type IntegrityLog } from "./
  * full-screen exits and tab / window switches for the recruiter — see
  * ./use-integrity-log. It is disclosed (v2 of the copy), never blocks
  * answering, and a browser that refuses full screen still runs the round.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * THE TIME LIMIT (AIA-TIMER-1)
+ * ─────────────────────────────────────────────────────────────────────────
+ * A timed assessment serves `deadline` + `serverNow`; the countdown runs on
+ * the server's clock (./assessment-timer). At zero the page stops any
+ * recording, saves the answer in progress as it stands, and submits. The
+ * server accepts writes for a short grace after the deadline and then
+ * finalises the round itself, so a closed tab still ends up submitted.
  */
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:3001";
@@ -112,6 +128,11 @@ interface SessionView {
   startedAt: string | null;
   submittedAt: string | null;
   expiresAt: string | null;
+  /** AIA-TIMER-1 — null when untimed. `deadline` is null until started. */
+  timeLimitMinutes: number | null;
+  deadline: string | null;
+  serverNow: string;
+  timedOutAt: string | null;
   answerTextMax: number;
   maxUploadBytes: number;
   allowedContentTypes: string[];
@@ -147,6 +168,18 @@ export function AiInterviewClient({ token }: { token: string }) {
   const [speaking, setSpeaking] = useState(false);
 
   const recorderRef = useRef<RoundRecorder | null>(null);
+
+  // AIA-TIMER-1 — device time when the last view arrived (its serverNow is
+  // the server's time at that instant), the save in flight (the time-up path
+  // waits for it rather than saving the same answer twice), and the latest
+  // render's answer state, read by the time-up path after that wait.
+  const receivedAtRef = useRef(Date.now());
+  const inFlightRef = useRef<Promise<unknown> | null>(null);
+  const [timeUp, setTimeUp] = useState<"saving" | "done" | null>(null);
+  const [remainingMs, setRemainingMs] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const announcedRef = useRef(new Set<string>());
+  const timeUpStartedRef = useRef(false);
   // AIA-FIX-1 — the microphone, granted at consent (before full screen) and
   // handed to the recorder on the first spoken answer.
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -199,6 +232,7 @@ export function AiInterviewClient({ token }: { token: string }) {
         setLoadError(body.message ?? friendlyReason(body.reason));
         return;
       }
+      receivedAtRef.current = Date.now();
       setView(body);
     } catch {
       setLoadError("We couldn't load your interview. Check your connection and try again.");
@@ -237,6 +271,7 @@ export function AiInterviewClient({ token }: { token: string }) {
       return null;
     }
     setError(null);
+    receivedAtRef.current = Date.now();
     setView(body);
     return body;
   }
@@ -310,10 +345,23 @@ export function AiInterviewClient({ token }: { token: string }) {
   }
 
   async function onFinishSpeaking(question: CandidateQuestion) {
-    const recorder = recorderRef.current;
-    if (!recorder || !view) return;
+    if (!recorderRef.current || !view) return;
     setBusy(true);
     setError(null);
+    const saving = saveVoiceAnswer(question);
+    inFlightRef.current = saving;
+    try {
+      await saving;
+    } finally {
+      inFlightRef.current = null;
+      setBusy(false);
+    }
+  }
+
+  /** Checkpoint, upload and record the spoken answer. True when it landed. */
+  async function saveVoiceAnswer(question: CandidateQuestion): Promise<boolean> {
+    const recorder = recorderRef.current;
+    if (!recorder || !view) return false;
     try {
       const endMs = recorder.elapsedMs();
       const startMs = answerStartRef.current ?? 0;
@@ -325,7 +373,7 @@ export function AiInterviewClient({ token }: { token: string }) {
             "answers so the ones you have already given are kept.",
         );
         setMode("typed");
-        return;
+        return false;
       }
 
       // The whole round so far, to the round's single key. The server stats
@@ -340,7 +388,7 @@ export function AiInterviewClient({ token }: { token: string }) {
         contentType: baseContentType(recorder.mimeType),
         sizeBytes: blob.size,
       });
-      if (!authorised) return;
+      if (!authorised) return false;
 
       if (authorised.provider === "local") {
         // The local storage tier mints an un-dereferenceable `local://` url on
@@ -349,7 +397,7 @@ export function AiInterviewClient({ token }: { token: string }) {
           "This environment has no upload endpoint configured, so please type your answers.",
         );
         setMode("typed");
-        return;
+        return false;
       }
 
       const put = await fetch(authorised.uploadUrl, {
@@ -359,7 +407,7 @@ export function AiInterviewClient({ token }: { token: string }) {
       });
       if (!put.ok) {
         setError("That answer didn't upload. Check your connection and press Done again.");
-        return;
+        return false;
       }
 
       const saved = await post("/answer", {
@@ -372,10 +420,10 @@ export function AiInterviewClient({ token }: { token: string }) {
         setSpeaking(false);
         answerStartRef.current = null;
       }
+      return !!saved;
     } catch {
       setError("Something went wrong saving that answer. Press Done to try again.");
-    } finally {
-      setBusy(false);
+      return false;
     }
   }
 
@@ -383,10 +431,13 @@ export function AiInterviewClient({ token }: { token: string }) {
     const text = typed.trim();
     if (text.length === 0) return;
     setBusy(true);
+    const saving = post("/answer", { questionKey: question.key, mode: "typed", text });
+    inFlightRef.current = saving;
     try {
-      const saved = await post("/answer", { questionKey: question.key, mode: "typed", text });
+      const saved = await saving;
       if (saved) setTyped("");
     } finally {
+      inFlightRef.current = null;
       setBusy(false);
     }
   }
@@ -394,24 +445,114 @@ export function AiInterviewClient({ token }: { token: string }) {
   async function onFinishRound() {
     setBusy(true);
     try {
-      const recorder = recorderRef.current;
-      const durationSeconds = recorder ? Math.round(recorder.elapsedMs() / 1000) : undefined;
-      // Land any buffered integrity notes before the submit closes the log —
-      // bounded, so a slow network can never hold the submit up.
-      await Promise.race([
-        integrity.flush(),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 1_500)),
-      ]);
-      const done = await post("/submit", durationSeconds ? { durationSeconds } : {});
-      if (done) {
-        recorderRef.current?.stop();
-        releaseMicrophone(micStreamRef.current);
-        micStreamRef.current = null;
-      }
+      await submitRound();
     } finally {
       setBusy(false);
     }
   }
+
+  /** Send the round. True when the server accepted the submit. */
+  async function submitRound(): Promise<boolean> {
+    const recorder = recorderRef.current;
+    const durationSeconds = recorder ? Math.round(recorder.elapsedMs() / 1000) : undefined;
+    // Land any buffered integrity notes before the submit closes the log —
+    // bounded, so a slow network can never hold the submit up.
+    await Promise.race([
+      integrity.flush(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1_500)),
+    ]);
+    const done = await post("/submit", durationSeconds ? { durationSeconds } : {});
+    if (done) {
+      recorderRef.current?.stop();
+      releaseMicrophone(micStreamRef.current);
+      micStreamRef.current = null;
+    }
+    return !!done;
+  }
+
+  /**
+   * AIA-TIMER-1 — time is up: stop the recording, save the answer in
+   * progress as it stands (spoken so far, or typed so far), then submit.
+   * Answers already saved are on the server and cannot be lost here; if this
+   * fails part-way the server finalises the round itself after the grace.
+   */
+  async function onTimeUp() {
+    setTimeUp("saving");
+    setBusy(true);
+    try {
+      if (inFlightRef.current) {
+        // The candidate pressed save just before zero: let it land first, and
+        // let React apply the view it returned.
+        await inFlightRef.current.catch(() => undefined);
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
+      const now = latestRef.current;
+      const question = now.view?.currentQuestion ?? null;
+      if (question && now.speaking && recorderRef.current) {
+        await saveVoiceAnswer(question);
+      } else if (question && now.typed.trim().length > 0) {
+        const saved = await post("/answer", {
+          questionKey: question.key,
+          mode: "typed",
+          text: now.typed.trim(),
+        });
+        if (saved) setTyped("");
+      }
+      setSpeaking(false);
+      await submitRound();
+    } catch {
+      // Nothing to add: whatever was saved is on the server, which closes the
+      // round on its own once the grace has passed.
+    } finally {
+      recorderRef.current?.stop();
+      releaseMicrophone(micStreamRef.current);
+      micStreamRef.current = null;
+      setError(null);
+      setTimeUp("done");
+      setBusy(false);
+    }
+  }
+  const onTimeUpRef = useRef(onTimeUp);
+  const latestRef = useRef({ view, typed, speaking });
+  useEffect(() => {
+    onTimeUpRef.current = onTimeUp;
+    latestRef.current = { view, typed, speaking };
+  });
+
+  // The countdown, on the server's clock. Runs only while the round does.
+  const timedDeadline = view?.status === "in_progress" ? view.deadline : null;
+  const serverNow = view?.serverNow ?? null;
+  useEffect(() => {
+    if (!timedDeadline || !serverNow) {
+      setRemainingMs(null);
+      return;
+    }
+    const tick = () =>
+      setRemainingMs(
+        remainingOnServerClock({
+          deadline: timedDeadline,
+          serverNow,
+          receivedAt: receivedAtRef.current,
+          now: Date.now(),
+        }),
+      );
+    tick();
+    const id = window.setInterval(tick, 1_000);
+    return () => window.clearInterval(id);
+  }, [timedDeadline, serverNow]);
+
+  const warning: TimerWarning = remainingMs === null ? null : timerWarning(remainingMs);
+  useEffect(() => {
+    if (!warning || announcedRef.current.has(warning)) return;
+    announcedRef.current.add(warning);
+    setAnnouncement(warningAnnouncement(warning));
+  }, [warning]);
+
+  useEffect(() => {
+    if (remainingMs !== 0 || timeUpStartedRef.current) return;
+    timeUpStartedRef.current = true;
+    void onTimeUpRef.current();
+  }, [remainingMs]);
 
   /* ───────────────────────────────── screens ──────────────────────────── */
 
@@ -470,9 +611,11 @@ export function AiInterviewClient({ token }: { token: string }) {
         <RoundLayout view={view} phase="done">
           <Card className="flex flex-col items-center gap-4 px-6 py-12 text-center sm:px-10">
             <StatusIcon tone="success" />
-            <Badge tone="success">Round complete</Badge>
+            <Badge tone="success">{view.timedOutAt ? "Time is up" : "Round complete"}</Badge>
             <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-              Thank you — your answers are with {view.companyName}
+              {view.timedOutAt
+                ? `Time is up. Your answers were submitted to ${view.companyName}`
+                : `Thank you — your answers are with ${view.companyName}`}
             </h1>
             <p className="max-w-xl text-[15px] leading-7 text-neutral-600">
               You answered {view.answeredCount} of {view.questionCount} questions for the{" "}
@@ -491,7 +634,13 @@ export function AiInterviewClient({ token }: { token: string }) {
         <RoundLayout view={view} phase="closed">
           <Card className="flex flex-col items-center gap-4 px-6 py-12 text-center">
             <StatusIcon tone="warning" />
-            <Badge tone="warning">{view.status === "expired" ? "Link expired" : "Withdrawn"}</Badge>
+            <Badge tone="warning">
+              {view.status === "expired"
+                ? view.timedOutAt
+                  ? "Time is up"
+                  : "Link expired"
+                : "Withdrawn"}
+            </Badge>
             <h1 className="text-xl font-semibold text-neutral-900">This round is closed</h1>
             <p className="max-w-md text-sm text-neutral-600">
               {view.status === "expired"
@@ -499,6 +648,37 @@ export function AiInterviewClient({ token }: { token: string }) {
                 : "This interview round was withdrawn."}{" "}
               Your recruiter can tell you what happens next.
             </p>
+          </Card>
+        </RoundLayout>
+      </CandidateShell>
+    );
+  }
+
+  // AIA-TIMER-1 — time ran out: saving now, or nothing could be sent (an
+  // empty round is not submitted; the server keeps whatever was saved).
+  if (view.status === "in_progress" && (timeUp !== null || view.timedOutAt)) {
+    const saving = timeUp === "saving";
+    return (
+      <CandidateShell {...shell}>
+        <RoundLayout view={view} phase="closed">
+          <Card
+            className="flex flex-col items-center gap-4 px-6 py-12 text-center"
+            role="status"
+            aria-live="polite"
+          >
+            <StatusIcon tone="warning" />
+            <Badge tone="warning">Time is up</Badge>
+            <h1 className="text-xl font-semibold text-neutral-900">
+              {saving ? "Time is up. Sending your answers…" : "Time is up"}
+            </h1>
+            {!saving ? (
+              <p className="max-w-md text-sm text-neutral-600">
+                {view.answeredCount > 0
+                  ? `The ${view.answeredCount} answer${view.answeredCount === 1 ? "" : "s"} you saved are kept and go to the hiring team.`
+                  : "No answers were saved before the time ran out, so there was nothing to send."}{" "}
+                Your recruiter can tell you what happens next.
+              </p>
+            ) : null}
           </Card>
         </RoundLayout>
       </CandidateShell>
@@ -579,6 +759,7 @@ export function AiInterviewClient({ token }: { token: string }) {
     return (
       <CandidateShell {...shell}>
         <RoundLayout view={view} phase="submit">
+          <Countdown remainingMs={remainingMs} warning={warning} announcement={announcement} />
           <FullscreenBanner integrity={integrity} />
           <Card className="flex flex-col gap-4 p-6 sm:p-8">
             <Badge tone="success">All {view.questionCount} questions answered</Badge>
@@ -604,6 +785,7 @@ export function AiInterviewClient({ token }: { token: string }) {
   return (
     <CandidateShell {...shell}>
       <RoundLayout view={view} phase="questions">
+        <Countdown remainingMs={remainingMs} warning={warning} announcement={announcement} />
         <FullscreenBanner integrity={integrity} />
         <Card className="flex flex-col gap-4 p-6 sm:p-8">
           <div className="flex items-center justify-between gap-3">
@@ -757,6 +939,11 @@ function RoundHero({ view }: { view: SessionView }) {
         it whenever suits you
         {view.expiresAt ? ` before ${formatDate(view.expiresAt)}` : ""}.
       </p>
+      {view.timeLimitMinutes ? (
+        <p className="rounded-md border border-brand-100 bg-brand-50/60 px-3.5 py-2.5 text-[15px] font-medium leading-7 text-neutral-800">
+          You will have {view.timeLimitMinutes} minutes once you start. The timer does not pause.
+        </p>
+      ) : null}
     </Card>
   );
 }
@@ -804,6 +991,12 @@ function RoundSidebar({ view, phase }: { view: SessionView; phase: Phase }) {
               {view.expiresAt ? formatShortDate(view.expiresAt) : "—"}
             </dd>
           </div>
+          {view.timeLimitMinutes ? (
+            <div>
+              <dt className="text-xs text-neutral-500">Time limit</dt>
+              <dd className="font-medium text-neutral-900">{view.timeLimitMinutes} minutes</dd>
+            </div>
+          ) : null}
         </dl>
         {phase !== "closed" ? (
           <ol className="flex flex-col gap-3 border-t border-neutral-100 pt-4">
@@ -845,13 +1038,60 @@ function RoundSidebar({ view, phase }: { view: SessionView; phase: Phase }) {
           </p>
           <ul className="flex flex-col gap-2.5 text-sm leading-6 text-neutral-600">
             <li>Find a quiet place and allow microphone access when your browser asks.</li>
-            <li>You see one question at a time and can take as long as you need.</li>
+            <li>
+              {view.timeLimitMinutes
+                ? "You see one question at a time. The timer keeps running until you send your answers."
+                : "You see one question at a time and can take as long as you need."}
+            </li>
             <li>Prefer to type? Every question can be answered in writing instead.</li>
             <li>The round runs in full screen; leaving it or switching tabs is noted.</li>
           </ul>
         </Card>
       ) : null}
     </aside>
+  );
+}
+
+/**
+ * AIA-TIMER-1 — the visible countdown. The warnings are words, not only a
+ * colour change, and are also announced once each through a polite live
+ * region; the ticking figure itself is a `timer` (not announced every second).
+ */
+function Countdown({
+  remainingMs,
+  warning,
+  announcement,
+}: {
+  remainingMs: number | null;
+  warning: TimerWarning;
+  announcement: string;
+}) {
+  if (remainingMs === null) return null;
+  const tone =
+    warning === "one_minute"
+      ? "border-status-error-200 bg-status-error-50 text-status-error-800"
+      : warning === "five_minutes"
+        ? "border-status-warning-200 bg-status-warning-50 text-status-warning-800"
+        : "border-neutral-200 bg-white text-neutral-700";
+  return (
+    <Card className={`flex flex-wrap items-center justify-between gap-3 py-3 text-sm ${tone}`}>
+      <span className="font-medium">
+        Time left:{" "}
+        <span role="timer" className="font-semibold tabular-nums">
+          {formatRemaining(remainingMs)}
+        </span>
+      </span>
+      {warning ? (
+        <span>
+          {warning === "one_minute"
+            ? "One minute left. Your answers are sent automatically when time is up."
+            : "Five minutes left."}
+        </span>
+      ) : null}
+      <span className="sr-only" aria-live="polite">
+        {announcement}
+      </span>
+    </Card>
   );
 }
 
@@ -981,6 +1221,8 @@ function friendlyReason(reason: string | undefined): string {
       return "This interview round was withdrawn.";
     case "already_submitted":
       return "You have already completed this round.";
+    case "time_up":
+      return "Time is up for this assessment.";
     case "not_found":
     case "invalid_signature":
     case "wrong_action":

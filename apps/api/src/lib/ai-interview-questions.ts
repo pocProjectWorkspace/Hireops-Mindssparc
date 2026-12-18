@@ -478,6 +478,11 @@ interface RoundRow {
   prompt_version: string | null;
   /** AI-INT-1 (0121) — raw log; summarised onto the card, never shipped raw. */
   integrity_events: unknown;
+  /** AIA-TIMER-1 (0141). */
+  started_at: Date | string | null;
+  submitted_at: Date | string | null;
+  time_limit_minutes: number | null;
+  timed_out_at: Date | string | null;
   created_at: Date | string | null;
   updated_at: Date | string | null;
 }
@@ -527,6 +532,10 @@ async function loadRound(
       s.model,
       s.prompt_version,
       s.integrity_events,
+      s.started_at,
+      s.submitted_at,
+      s.time_limit_minutes,
+      s.timed_out_at,
       s.created_at,
       s.updated_at
     FROM public.interviews iv
@@ -651,6 +660,10 @@ function toSessionCard(
     model: row.model,
     promptVersion: row.prompt_version,
     integrity: toIntegritySummary(row),
+    startedAt: toIso(row.started_at),
+    submittedAt: toIso(row.submitted_at),
+    timeLimitMinutes: row.time_limit_minutes,
+    timedOutAt: toIso(row.timed_out_at),
     createdAt: toIso(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: toIso(row.updated_at) ?? new Date(0).toISOString(),
   };

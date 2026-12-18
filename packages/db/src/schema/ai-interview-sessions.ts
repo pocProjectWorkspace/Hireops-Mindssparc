@@ -3,6 +3,7 @@ import {
   pgTable,
   uuid,
   text,
+  integer,
   jsonb,
   timestamp,
   unique,
@@ -164,6 +165,18 @@ export const aiInterviewSessions = pgTable(
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
 
+    /**
+     * Assessment time limit frozen at send (0141). NULL = untimed. The
+     * deadline is startedAt + this; see aiAssessmentClock in api-types.
+     */
+    timeLimitMinutes: integer("time_limit_minutes"),
+    /**
+     * Set when a timed session was finalised because the clock ran out
+     * (0141). A fact for the human reviewer — never a score, never an input
+     * to the evidence report's criteria.
+     */
+    timedOutAt: timestamp("timed_out_at", { withTimezone: true }),
+
     /** Provenance of the QUESTION GENERATION call only. */
     model: text("model"),
     promptVersion: text("prompt_version"),
@@ -189,6 +202,10 @@ export const aiInterviewSessions = pgTable(
     check(
       "ai_interview_sessions_integrity_events_array_check",
       sql`jsonb_typeof(${table.integrityEvents}) = 'array'`,
+    ),
+    check(
+      "ai_interview_sessions_time_limit_check",
+      sql`${table.timeLimitMinutes} IS NULL OR ${table.timeLimitMinutes} BETWEEN 5 AND 180`,
     ),
     check(
       "ai_interview_sessions_status_check",

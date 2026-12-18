@@ -21,6 +21,12 @@ export interface AiAssessmentInvitationProps {
   assessmentUrl: string;
   /** Pre-formatted link expiry, in the tenant's time zone. */
   expiresFormatted: string;
+  /**
+   * AIA-TIMER-1 — minutes the candidate has once they start. Absent / null
+   * for an untimed round (and for rows queued before 0141), and then the
+   * line is simply not shown.
+   */
+  timeLimitMinutes?: number | null;
   slots?: SlotOverrides;
 }
 
@@ -37,6 +43,7 @@ export function AiAssessmentInvitation({
   roundName,
   assessmentUrl,
   expiresFormatted,
+  timeLimitMinutes,
   slots,
 }: AiAssessmentInvitationProps) {
   const tok = { candidateName, companyName, positionTitle, roundName };
@@ -77,6 +84,12 @@ export function AiAssessmentInvitation({
               <Text style={summaryLine}>
                 <strong>Link expires:</strong> {expiresFormatted}
               </Text>
+              {timeLimitMinutes ? (
+                <Text style={summaryLine}>
+                  <strong>Time limit:</strong> {timeLimitMinutes} minutes once you start. The timer
+                  doesn&rsquo;t pause.
+                </Text>
+              ) : null}
             </Section>
             <Section style={{ textAlign: "center", margin: "24px 0" }}>
               <Link href={assessmentUrl} style={button}>

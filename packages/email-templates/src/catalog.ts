@@ -1446,6 +1446,7 @@ export const EMAIL_TEMPLATE_SAMPLE_DATA: Record<TemplateKey, Record<string, unkn
     roundName: "Online assessment",
     assessmentUrl: "https://portal.example/interviews/ai/token",
     expiresFormatted: "Mon 4 Aug 2026, 3:00 PM IST",
+    timeLimitMinutes: 30,
   },
   "candidate.interview_cancelled": {
     candidateName: "Priya Sharma",

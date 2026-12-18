@@ -78,6 +78,7 @@ import {
   offers,
   interviewPlans,
   requisitionAiAssessments,
+  aiInterviewSessions,
   interviews,
   interviewPanelists,
   interviewFeedback,
@@ -353,6 +354,7 @@ import {
   previewAiAssessmentCandidatesOutputSchema,
   requisitionAiAssessmentSchema,
   saveRequisitionAiQuestionsInputSchema,
+  setRequisitionAiTimeLimitInputSchema,
   generateRequisitionSourcingBriefInputSchema,
   getRequisitionSourcingBriefInputSchema,
   requisitionSourcingBriefSchema,
@@ -1309,7 +1311,10 @@ import {
   generateQuestions as generateAiInterviewQuestionsLib,
   getSession as getAiInterviewSessionLib,
 } from "../lib/ai-interview-questions";
-import { issueSession as issueAiInterviewSessionLib } from "../lib/ai-interview-session";
+import {
+  finaliseTimedOutForInterview,
+  issueSession as issueAiInterviewSessionLib,
+} from "../lib/ai-interview-session";
 import {
   approveRequisitionQuestions,
   attachApprovedQuestions,
@@ -1317,6 +1322,7 @@ import {
   getRequisitionAssessment,
   issueAttachedSession,
   saveRequisitionQuestions,
+  setRequisitionTimeLimit,
 } from "../lib/requisition-ai-assessment";
 import {
   generateSourcingBrief,
@@ -8768,6 +8774,9 @@ export const appRouter = router({
       if (!ctx.tenantId) {
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
       }
+      // AIA-TIMER-1 — lazy finalise on the recruiter read: a timed round the
+      // candidate abandoned past its deadline shows as submitted.
+      await finaliseTimedOutForInterview(ctx.sql, ctx.tenantId, input.interviewId);
       return getAiInterviewSessionLib(ctx.sql, {
         tenantId: ctx.tenantId,
         interviewId: input.interviewId,
@@ -8968,6 +8977,29 @@ export const appRouter = router({
           ...input,
           approvedByMembershipId: membershipId,
         });
+      });
+    }),
+
+  /**
+   * AIA-TIMER-1 — how long a candidate has once they start. Same gate as
+   * editing the questions; does not re-open approval, and only reaches
+   * assessments sent afterwards.
+   */
+  setRequisitionAiTimeLimit: protectedProcedure
+    .input(setRequisitionAiTimeLimitInputSchema)
+    .output(requisitionAiAssessmentSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(
+        ctx,
+        "interviews.manage",
+        "Only hiring managers, recruiters and admins can edit the AI assessment.",
+      );
+      return withAudit("set_requisition_ai_time_limit", ctx, input, async () => {
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        return setRequisitionTimeLimit(ctx.sql, { tenantId: ctx.tenantId, ...input });
       });
     }),
 
@@ -35080,6 +35112,17 @@ async function emailAiAssessmentLink(
     const meta = await fetchOfferEmailContext(db, iv.applicationId);
     if (!meta) return null;
     const { timezone } = await loadSchedulingSettings(ctx.sql, iv.tenantId);
+    // AIA-TIMER-1 — the limit frozen on this round's session (null = untimed).
+    const [session] = await db
+      .select({ timeLimitMinutes: aiInterviewSessions.timeLimitMinutes })
+      .from(aiInterviewSessions)
+      .where(
+        and(
+          eq(aiInterviewSessions.tenantId, iv.tenantId),
+          eq(aiInterviewSessions.interviewId, args.interviewId),
+        ),
+      )
+      .limit(1);
     await enqueueNotification(db, {
       tenantId: iv.tenantId,
       recipientType: "candidate",
@@ -35093,6 +35136,7 @@ async function emailAiAssessmentLink(
         roundName: iv.roundName,
         assessmentUrl: args.assessmentUrl,
         expiresFormatted: formatInterviewWhen(new Date(args.expiresAt), timezone),
+        timeLimitMinutes: session?.timeLimitMinutes ?? null,
       },
       dedupKey: `ai_assessment_invitation:${args.interviewId}:${args.expiresAt}`,
     });
