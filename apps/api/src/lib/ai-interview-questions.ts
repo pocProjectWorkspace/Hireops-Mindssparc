@@ -364,6 +364,7 @@ export function buildAiInterviewQuestionsPrompt(
       "",
       "QUESTION MIX — write exactly this many of each category",
       ...AI_ASSESSMENT_CATEGORIES.map((c) => `  - ${c}: ${input.mix?.[c] ?? 0}`),
+      "  Never write more than this total, even if a rubric key is then left without a question.",
     );
   }
 
@@ -386,7 +387,7 @@ export function buildAiInterviewQuestionsPrompt(
     '    { "prompt": "<the question, as the candidate will read it>",',
     `      "rubricKey": "<a key copied exactly from the RUBRIC list>"${input.mix ? "," : " }"}`,
     ...(input.mix ? ['      "category": "technical" | "communication" | "aptitude" }'] : []),
-    `  ]  // exactly ${input.questionCount} items, every rubric key covered at least once`,
+    `  ]  // exactly ${input.questionCount} items, ${input.mix ? "as many rubric keys covered as that allows" : "every rubric key covered at least once"}`,
     "}",
   );
 

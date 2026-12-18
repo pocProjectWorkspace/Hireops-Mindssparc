@@ -32,6 +32,7 @@ import {
   coerceScorecardCriteria,
   resolveScorecardCriteria,
   toSessionQuestions,
+  type AiAssessmentCategory,
   type AiAssessmentCutoff,
   type AiAssessmentMix,
   type AiAssessmentQuestion,
@@ -50,7 +51,7 @@ import { AI_INTERVIEW_LINK_ACTION } from "./ai-interview-session";
 import { loadAiInterviewPolicy } from "./policy-parameters";
 
 /** Bump whenever the prompt text or the response schema changes. */
-export const REQUISITION_AI_QUESTIONS_PROMPT_VERSION = "aia2-v1";
+export const REQUISITION_AI_QUESTIONS_PROMPT_VERSION = "aia2-v2";
 export const REQUISITION_AI_QUESTIONS_SCHEMA_NAME = "ai_assessment_questions";
 
 /** `.strict()` for the per-round schema's reason: no field for a score or model answer. */
@@ -71,6 +72,21 @@ export const requisitionAiQuestionsAiSchema = z
   })
   .strict();
 type AiResponse = z.infer<typeof requisitionAiQuestionsAiSchema>;
+
+/**
+ * Hold a draft to the mix that was asked for. Models overshoot (asked for 6,
+ * one wrote 8 to cover more criteria), so extras in a category are dropped,
+ * keeping the first ones in order. Null when a category came back short:
+ * there is nothing honest to fill the gap with.
+ */
+export function fitQuestionsToMix<T extends { category: AiAssessmentCategory }>(
+  questions: readonly T[],
+  mix: AiAssessmentMix,
+): T[] | null {
+  const left = { ...mix };
+  const kept = questions.filter((q) => left[q.category]-- > 0);
+  return kept.length === aiAssessmentMixTotal(mix) ? kept : null;
+}
 
 interface SetupRow {
   jd_version_id: string;
@@ -290,8 +306,15 @@ export async function generateRequisitionQuestions(
     requestId: input.requestId,
     actorMembershipId: input.actorMembershipId,
   });
-  const parsed = requisitionAiQuestionsAiSchema.parse(raw);
-  const offenders = validateRubricKeys(parsed.questions, rubric);
+  const drafted = fitQuestionsToMix(requisitionAiQuestionsAiSchema.parse(raw).questions, input.mix);
+  if (!drafted) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message:
+        "The drafted questions didn't match the mix you asked for, so nothing was saved. Please try again.",
+    });
+  }
+  const offenders = validateRubricKeys(drafted, rubric);
   if (offenders.length > 0) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -299,7 +322,7 @@ export async function generateRequisitionQuestions(
         "The drafted questions didn't match this round's scorecard, so nothing was saved. Please try again.",
     });
   }
-  const questions: AiAssessmentQuestion[] = parsed.questions.map((q, i) => ({
+  const questions: AiAssessmentQuestion[] = drafted.map((q, i) => ({
     key: `q${i + 1}`,
     ...q,
   }));
