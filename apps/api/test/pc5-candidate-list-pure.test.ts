@@ -24,6 +24,7 @@ import {
   CANDIDATE_LIST_PAGE_MAX,
   bulkMoveApplicationsInputSchema,
   candidateListPageSchema,
+  isBackwardStageMove,
   listCandidatesByRequisitionInputSchema,
   listCandidatesInputSchema,
 } from "@hireops/api-types";
@@ -218,6 +219,41 @@ describe("PC-5 planBulkMove", () => {
     });
     const same = planBulkMove("move_to_stage", "shortlisted", "shortlisted");
     assert.equal(same.kind === "skip" && same.skipReason, "already_at_stage");
+  });
+
+  it("STAGE-FIX-1: move_to_stage backwards is skipped unless allowBackward", () => {
+    const back = planBulkMove("move_to_stage", "hr_round", "shortlisted");
+    assert.equal(back.kind === "skip" && back.skipReason, "backward_move");
+    assert.deepEqual(planBulkMove("move_to_stage", "hr_round", "shortlisted", true), {
+      kind: "move",
+      targetStage: "shortlisted",
+    });
+    // Forward moves are unaffected by the flag.
+    assert.deepEqual(planBulkMove("move_to_stage", "shortlisted", "hr_round"), {
+      kind: "move",
+      targetStage: "hr_round",
+    });
+    // Closing via move_to_stage (withdrawn) is never "backward".
+    assert.deepEqual(planBulkMove("move_to_stage", "offer_drafted", "withdrawn"), {
+      kind: "move",
+      targetStage: "withdrawn",
+    });
+    // Closed rows keep today's "closed" skip.
+    const closed = planBulkMove("move_to_stage", "recruiter_rejected", "shortlisted");
+    assert.equal(closed.kind === "skip" && closed.skipReason, "closed");
+  });
+});
+
+describe("STAGE-FIX-1 isBackwardStageMove", () => {
+  it("follows the canonical stage order; closed stages and same stage are not backward", () => {
+    assert.equal(isBackwardStageMove("hr_round", "shortlisted"), true);
+    assert.equal(isBackwardStageMove("offer_drafted", "hr_round"), true);
+    assert.equal(isBackwardStageMove("tech_interview", "recruiter_review"), true);
+    assert.equal(isBackwardStageMove("shortlisted", "hr_round"), false);
+    assert.equal(isBackwardStageMove("hr_round", "hr_round"), false);
+    assert.equal(isBackwardStageMove("hr_round", "withdrawn"), false);
+    assert.equal(isBackwardStageMove("withdrawn", "shortlisted"), false);
+    assert.equal(isBackwardStageMove("offer_declined", "offer_drafted"), false);
   });
 });
 

@@ -228,6 +228,7 @@ import {
   listCandidatesByRequisitionInputSchema,
   bulkMoveApplicationsInputSchema,
   bulkMoveApplicationsOutputSchema,
+  aiAssessmentStageBlock,
   previewApplicationClosedEmailInputSchema,
   previewApplicationClosedEmailOutputSchema,
   BULK_MOVE_MAX,
@@ -344,7 +345,6 @@ import {
   issueAiInterviewSessionInputSchema,
   issueAiInterviewSessionOutputSchema,
   AI_ASSESSMENT_SEND_MAX,
-  CLOSED_APPLICATION_STAGES,
   approveRequisitionAiQuestionsInputSchema,
   generateRequisitionAiQuestionsInputSchema,
   getRequisitionAiAssessmentInputSchema,
@@ -1424,6 +1424,7 @@ import {
   planBulkMove,
   singleMoveAuditAction,
 } from "../lib/bulk-move";
+import { decideOfferStageGate } from "../lib/hr-round-gate";
 import {
   applySelfIdSubmission,
   computeDiverseSlateStatus1,
@@ -1434,6 +1435,7 @@ import {
 import {
   DEFAULT_APPLY_SCREENING_POLICY,
   knockoutFieldDef,
+  roundSchedulingSyncsStage,
   updateApplicationScreeningAnswersInputSchema,
   updateApplicationScreeningAnswersOutputSchema,
   type ApplyScreeningPolicy,
@@ -7488,7 +7490,12 @@ export const appRouter = router({
           });
           continue;
         }
-        const plan = planBulkMove(input.action, currentStage, input.targetStage);
+        const plan = planBulkMove(
+          input.action,
+          currentStage,
+          input.targetStage,
+          input.allowBackward === true,
+        );
         if (plan.kind === "skip") {
           results.push({
             applicationId,
@@ -10542,6 +10549,7 @@ export const appRouter = router({
               decision: input.decision,
               reasonKey,
             },
+            { selectionDecisionOnRecord: true },
           );
           transitionId = moved.transitionId;
         }
@@ -32335,6 +32343,7 @@ async function transitionApplicationStage(
   targetStage: ApplicationStage,
   reason: string | null,
   metadata: Record<string, unknown> | null = null,
+  opts: { selectionDecisionOnRecord?: boolean } = {},
 ) {
   const [app] = await db
     .select({
@@ -32354,30 +32363,55 @@ async function transitionApplicationStage(
     });
   }
 
-  // HROPS-01 deterministic gate: advancing an application FORWARD out of
-  // hr_round (→ the offer stages) requires a saved HR-round assessment whose
-  // recommendation is 'proceed'. A hold/reject assessment, or none at all,
-  // blocks the forward move server-side. Negative / lateral moves (reject,
-  // withdraw, offer_declined, or a revert back to tech_interview) are NOT
-  // gated — you can always end or step a candidate back.
-  if (app.currentStage === "hr_round" && HR_ROUND_FORWARD_STAGES.has(targetStage)) {
+  // HROPS-01 deterministic gate: moving an application FORWARD into the offer
+  // stages, from ANY earlier stage, needs a go-ahead on record (see
+  // decideOfferStageGate): an HR-round assessment recommending 'proceed', or —
+  // where no HR-round assessment exists — a positive submitted scorecard on the
+  // latest scored interview round. Gating on the target rather than on
+  // "currently at hr_round" closes the skip where a candidate sitting at
+  // shortlisted could be advanced straight to offer_drafted. Negative / lateral
+  // moves (reject, withdraw, offer_declined, any step back) are NOT gated, and
+  // neither is offer_drafted → offer_accepted.
+  //
+  // One exception, unchanged from before: a hiring manager's recorded
+  // "selected" decision (recordSelectionDecision) is itself the go-ahead for a
+  // candidate still at the interview stage. At hr_round it is gated like any
+  // other move.
+  const selectionDecisionCovers =
+    opts.selectionDecisionOnRecord === true && app.currentStage !== "hr_round";
+  if (
+    HR_ROUND_FORWARD_STAGES.has(targetStage) &&
+    STAGE_ORDER_INDEX[app.currentStage] < STAGE_ORDER_INDEX.offer_drafted &&
+    !selectionDecisionCovers
+  ) {
     const [assessment] = await db
       .select({ recommendation: hrRoundAssessments.recommendation })
       .from(hrRoundAssessments)
       .where(eq(hrRoundAssessments.applicationId, applicationId))
       .limit(1);
-    if (!assessment) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message:
-          "HR round assessment required — complete and save the HR round assessment (recommendation: proceed) before advancing this candidate to the offer stage.",
-      });
-    }
-    if (assessment.recommendation !== "proceed") {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: `HR round assessment recommends '${assessment.recommendation}', not 'proceed' — the candidate cannot be advanced to the offer stage until the HR round assessment recommends proceeding.`,
-      });
+    // Scorecards count whatever the interview row's status: a panellist can
+    // submit against a round that was later marked cancelled.
+    const scorecards = assessment
+      ? []
+      : await db
+          .select({
+            roundNumber: interviews.roundNumber,
+            recommendation: interviewFeedback.recommendation,
+          })
+          .from(interviewFeedback)
+          .innerJoin(interviews, eq(interviews.id, interviewFeedback.interviewId))
+          .where(
+            and(
+              eq(interviews.applicationId, applicationId),
+              dsql`${interviewFeedback.submittedAt} IS NOT NULL`,
+            ),
+          );
+    const gate = decideOfferStageGate({
+      hrAssessmentRecommendation: assessment?.recommendation ?? null,
+      submittedScorecards: scorecards,
+    });
+    if (!gate.allowed) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: gate.message });
     }
   }
 
@@ -34456,6 +34490,16 @@ async function selectInterviewRows(
           AND n.dedup_key = 'interview_invitation:' || ${interviews.id}::text
         ORDER BY n.created_at DESC LIMIT 1
       )`,
+      // AIA-FIX-1 — when the candidate's AI assessment answers are in. The
+      // round stays `scheduled` until a recruiter completes it, so the lists
+      // need this to stop offering Start / Cancel on a finished assessment.
+      aiAnswersReceivedAt: dsql<Date | null>`(
+        SELECT COALESCE(s.submitted_at, s.updated_at) FROM public.ai_interview_sessions s
+        WHERE s.tenant_id = ${interviews.tenantId}
+          AND s.interview_id = ${interviews.id}
+          AND s.status = 'submitted'
+        LIMIT 1
+      )`,
     })
     .from(interviews)
     .innerJoin(applications, eq(applications.id, interviews.applicationId))
@@ -34536,6 +34580,7 @@ async function selectInterviewRows(
     panel: panels.get(r.id) ?? [],
     createdAt: r.createdAt.toISOString(),
     invitationSentAt: toIsoString(r.invitationSentAt),
+    aiAnswersReceivedAt: toIsoString(r.aiAnswersReceivedAt),
   }));
 }
 
@@ -34718,14 +34763,19 @@ async function doScheduleRound(
     );
   }
 
-  await syncStageForRound(db, ctx, {
-    applicationId: input.applicationId,
-    tenantId: app.tenantId,
-    currentStage: app.currentStage,
-    scorecardTemplate: plan.scorecardTemplate,
-    roundName: plan.roundName,
-    createdByMembershipId,
-  });
+  // An AI assessment never moves the stage (AIA-FIX-1): sending it is a
+  // screening step, and "Panel interview" for a candidate who has only been
+  // sent a link was wrong. Human rounds keep the forward-only sync.
+  if (roundSchedulingSyncsStage(mode)) {
+    await syncStageForRound(db, ctx, {
+      applicationId: input.applicationId,
+      tenantId: app.tenantId,
+      currentStage: app.currentStage,
+      scorecardTemplate: plan.scorecardTemplate,
+      roundName: plan.roundName,
+      createdByMembershipId,
+    });
+  }
 
   // AI assessment: nothing to confirm and nothing to invite to yet.
   if (!scheduledStart) {
@@ -35002,9 +35052,7 @@ function assessmentStageBlock(
   stage: ApplicationStage,
   scorecardTemplate: string,
 ): "closed" | "past_stage" | null {
-  if (CLOSED_APPLICATION_STAGES.has(stage)) return "closed";
-  const { belongsToStage } = interviewStageContext(scorecardTemplate);
-  return STAGE_ORDER_INDEX[stage] > STAGE_ORDER_INDEX[belongsToStage] ? "past_stage" : null;
+  return aiAssessmentStageBlock(stage, interviewStageContext(scorecardTemplate).belongsToStage);
 }
 
 /**

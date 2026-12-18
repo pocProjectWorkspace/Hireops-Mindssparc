@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui";
 import { HeroStatCard, DocStatusChip, DocOverallChip, PageHeader } from "@/components/patterns";
 import { PageContainer } from "@/components/nav/PageContainer";
 import { StatTile } from "@/components/ui";
+import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
 import { ApplicationDocumentsPanel } from "./ApplicationDocumentsPanel";
 
 /**
@@ -27,13 +28,6 @@ const STATUS_OPTIONS: { value: ApplicationDocumentStatus; label: string }[] = [
   { value: "verified", label: "Verified" },
   { value: "rejected", label: "Rejected" },
 ];
-
-const STAGE_LABEL: Record<string, string> = {
-  tech_interview: "Panel interview",
-  hr_round: "HR round",
-  offer_drafted: "Offer drafted",
-  offer_accepted: "Offer accepted",
-};
 
 export function HrDocumentsView({ initial }: { initial: ListApplicationDocumentCandidatesOutput }) {
   const [search, setSearch] = useState("");
@@ -129,6 +123,8 @@ function CandidateDocRow({
   onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // STAGE-FIX-1 — the tenant's stage wording (settings.labels), not a local map.
+  const stageLabel = useApplicationStageLabel();
 
   return (
     <div className="rounded-md border border-neutral-200 bg-white">
@@ -145,7 +141,7 @@ function CandidateDocRow({
             </p>
             <span className="truncate text-sm text-neutral-500">{row.roleTitle ?? ""}</span>
             <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-600">
-              {STAGE_LABEL[row.stage] ?? row.stage}
+              {stageLabel(row.stage)}
             </span>
           </div>
           <DocOverallChip overall={row.overall} />

@@ -14,6 +14,7 @@ import { TRPCError } from "@trpc/server";
 import {
   CLOSED_APPLICATION_STAGES,
   NEXT_PIPELINE_STAGE,
+  isBackwardStageMove,
   type ApplicationStage,
   type BulkMoveAction,
   type BulkMoveSkipReason,
@@ -26,11 +27,17 @@ export type BulkMovePlan =
 /**
  * Decide one row's target stage from the bulk action and the row's CURRENT stage
  * (read server-side, never trusted from the client).
+ *
+ * STAGE-FIX-1 — move_to_stage to an EARLIER stage than the row's current one is
+ * skipped as backward_move unless `allowBackward` (the recruiter confirmed the
+ * step back in the portal). advance_next is forward by construction and reject
+ * closes the row, so neither consults the flag.
  */
 export function planBulkMove(
   action: BulkMoveAction,
   currentStage: ApplicationStage,
   targetStage: ApplicationStage | undefined,
+  allowBackward = false,
 ): BulkMovePlan {
   if (CLOSED_APPLICATION_STAGES.has(currentStage)) {
     return { kind: "skip", skipReason: "closed", message: "Application is already closed." };
@@ -59,6 +66,14 @@ export function planBulkMove(
       kind: "skip",
       skipReason: "already_at_stage",
       message: "Already at the target stage.",
+    };
+  }
+  if (action === "move_to_stage" && !allowBackward && isBackwardStageMove(currentStage, target)) {
+    return {
+      kind: "skip",
+      skipReason: "backward_move",
+      message:
+        "Target stage is earlier than the candidate's current stage; confirm the backward move to apply it.",
     };
   }
   return { kind: "move", targetStage: target };

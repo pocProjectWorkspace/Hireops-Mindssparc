@@ -111,6 +111,19 @@ export const CLOSED_APPLICATION_STAGES: ReadonlySet<ApplicationStage> = new Set<
   "recruiter_rejected",
 ]);
 
+/**
+ * STAGE-FIX-1 — true when moving `from` → `to` steps the candidate BACKWARDS in
+ * the canonical pipeline order (the application_stage enum's declared order,
+ * mirrored by applicationStageSchema). Closed stages on either side are never
+ * "backward": closing a candidate is its own action, and a closed row is skipped
+ * before this rule is consulted. Same stage is not backward.
+ */
+export function isBackwardStageMove(from: ApplicationStage, to: ApplicationStage): boolean {
+  if (CLOSED_APPLICATION_STAGES.has(from) || CLOSED_APPLICATION_STAGES.has(to)) return false;
+  const order = applicationStageSchema.options;
+  return order.indexOf(to) < order.indexOf(from);
+}
+
 // ─────────────────────────── bulk move ───────────────────────────
 
 export const bulkMoveActionSchema = z.enum(["advance_next", "reject", "move_to_stage"]);
@@ -135,6 +148,12 @@ export const bulkMoveApplicationsInputSchema = z
     /** Required for move_to_stage; ignored otherwise. */
     targetStage: applicationStageSchema.optional(),
     reason: z.string().trim().max(500).optional(),
+    /**
+     * STAGE-FIX-1 — move_to_stage only: a row whose current stage is LATER than
+     * targetStage is skipped (backward_move) unless this is true. The portal
+     * sets it only after the recruiter confirms the backward move.
+     */
+    allowBackward: z.boolean().optional(),
     selection: bulkMoveSelectionSchema,
   })
   .refine((v) => v.action !== "move_to_stage" || v.targetStage !== undefined, {
@@ -151,6 +170,8 @@ export type BulkMoveApplicationsInput = z.infer<typeof bulkMoveApplicationsInput
  *   - already_at_stage: already at the target.
  *   - gate_blocked: a deterministic stage gate refused it (HR-round assessment,
  *     tenant candidate-field policy) — `message` carries the gate's text.
+ *   - backward_move: move_to_stage would step the row back to an earlier stage
+ *     and the request did not carry allowBackward.
  *   - error: unexpected failure for this row (the batch continued).
  */
 export const bulkMoveSkipReasonSchema = z.enum([
@@ -159,6 +180,7 @@ export const bulkMoveSkipReasonSchema = z.enum([
   "no_next_stage",
   "already_at_stage",
   "gate_blocked",
+  "backward_move",
   "error",
 ]);
 export type BulkMoveSkipReason = z.infer<typeof bulkMoveSkipReasonSchema>;

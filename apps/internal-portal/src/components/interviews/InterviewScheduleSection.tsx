@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button, Input, Select } from "@hireops/ui";
 import { Badge } from "@/components/ui";
 import type { BadgeTone } from "@/components/ui";
-import type { InterviewMode } from "@hireops/api-types";
+import { interviewRoundLabel, type InterviewMode } from "@hireops/api-types";
 import { trpc } from "@/lib/trpc-client";
 import { InterviewDecisionControls } from "./InterviewDecisionControls";
 import { AiInterviewRoundSection } from "./AiInterviewRoundSection";
@@ -186,9 +186,7 @@ export function InterviewScheduleSection({ applicationId, openScheduleSignal = 0
         {rows.map((iv) => (
           <li key={iv.id} className="rounded-md border border-neutral-200 p-3">
             <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="font-medium text-neutral-900">
-                Round {iv.roundNumber} · {iv.roundName}
-              </span>
+              <span className="font-medium text-neutral-900">{interviewRoundLabel(iv)}</span>
               <Badge tone={statusTone(iv.status)}>{iv.status}</Badge>
             </div>
             <p className="text-xs text-neutral-600">
@@ -220,7 +218,10 @@ export function InterviewScheduleSection({ applicationId, openScheduleSignal = 0
                 <AiInterviewRoundSection interviewId={iv.id} />
               </div>
             ) : null}
-            {iv.status === "scheduled" ? (
+            {/* AIA-FIX-1 — once the candidate's AI assessment answers are in,
+                there is nothing left to cancel; the card above shows
+                "Answers received" and the evidence report. */}
+            {iv.status === "scheduled" && !(iv.mode === "ai_async" && iv.aiAnswersReceivedAt) ? (
               <div className="mt-2 flex gap-2">
                 {/* No slot to move on an AI assessment, and rescheduling would
                     replace the round and orphan its questions and link. A new
@@ -393,7 +394,7 @@ function ScheduleForm({
 
   const roundOptions = planRounds.map((r) => ({
     value: String(r.roundNumber),
-    label: `Round ${r.roundNumber}, ${r.roundName}`,
+    label: interviewRoundLabel(r, ", "),
     disabled: forcedRound === undefined && disabledRounds.has(r.roundNumber),
   }));
 

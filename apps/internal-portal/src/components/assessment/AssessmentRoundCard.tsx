@@ -8,10 +8,11 @@ import {
   useApplicationStageLabel,
   useRecommendationLabel,
 } from "@/components/TenantLabelsProvider";
-import type {
-  AssessmentFeedbackEntry,
-  AssessmentRound,
-  InterviewRecommendation,
+import {
+  interviewRoundLabel,
+  type AssessmentFeedbackEntry,
+  type AssessmentRound,
+  type InterviewRecommendation,
 } from "@hireops/api-types";
 
 /**
@@ -187,7 +188,7 @@ export function AssessmentRoundCard({ round }: { round: AssessmentRound }) {
     <details className="group rounded-lg border border-neutral-200 bg-neutral-50/60" open>
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3">
         <span className="text-sm font-semibold text-neutral-900">
-          Round {round.roundNumber}: {round.roundName}
+          {interviewRoundLabel(round, ": ")}
         </span>
         <span className="text-xs text-neutral-500">
           {fmtDate(round.completedAt ?? round.scheduledStart)} ·{" "}

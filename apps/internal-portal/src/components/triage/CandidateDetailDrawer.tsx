@@ -145,6 +145,13 @@ export function CandidateDetailDrawer() {
     },
   });
 
+  // STAGE-FIX-1 — a refusal shown for one candidate must not linger when the
+  // drawer switches to another (the component stays mounted).
+  const resetAdvance = advance.reset;
+  useEffect(() => {
+    resetAdvance();
+  }, [applicationId, resetAdvance]);
+
   const reject = trpc.rejectApplication.useMutation({
     onSuccess: (out) => {
       showToast({
@@ -425,7 +432,15 @@ export function CandidateDetailDrawer() {
           ) : null}
         </div>
 
-        <footer className="flex gap-2 border-t border-neutral-200 bg-white px-6 py-4">
+        <footer className="flex flex-wrap gap-2 border-t border-neutral-200 bg-white px-6 py-4">
+          {/* STAGE-FIX-1 — a refused advance (a stage gate's BAD_REQUEST) used
+              to vanish silently; keep the server's reason above the buttons
+              until the next attempt. */}
+          {advance.error ? (
+            <p role="alert" className="w-full text-sm text-status-error-700">
+              {advance.error.message}
+            </p>
+          ) : null}
           <Button
             variant="primary"
             disabled={isPending || !applicationId || !nextStage}

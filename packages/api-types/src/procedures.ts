@@ -3614,6 +3614,9 @@ export const interviewRowSchema = z.object({
    * has been sent (e.g. no candidate email on file). Drives the "invite sent
    * (.ics)" badge — deliberately NOT "calendar synced". */
   invitationSentAt: z.string().nullable(),
+  /** AIA-FIX-1 — ai_async only: when the candidate submitted their answers.
+   * The round stays `scheduled` until a recruiter completes it. */
+  aiAnswersReceivedAt: z.string().nullable().optional(),
 });
 export type InterviewRow = z.infer<typeof interviewRowSchema>;
 

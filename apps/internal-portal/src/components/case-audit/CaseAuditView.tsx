@@ -11,6 +11,7 @@ import { Button, EmptyState, StatTile } from "@/components/ui";
 import { HeroStatCard, PageHeader } from "@/components/patterns";
 import { PageContainer } from "@/components/nav/PageContainer";
 import { cn } from "@/components/ui/cn";
+import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
 
 /**
  * /case-audit (HROPS-03) — the per-case audit trail. Hero stats + search +
@@ -20,13 +21,6 @@ import { cn } from "@/components/ui/cn";
  * "Add audit note" writes a REAL hr_case_notes row whose audit trigger
  * produces the timeline event.
  */
-
-const STAGE_LABEL: Record<string, string> = {
-  tech_interview: "Panel interview",
-  hr_round: "HR round",
-  offer_drafted: "Offer drafted",
-  offer_accepted: "Offer accepted",
-};
 
 const KIND_DOT: Record<CaseAuditEvent["kind"], string> = {
   stage: "bg-brand-500",
@@ -106,6 +100,8 @@ export function CaseAuditView({ initial }: { initial: ListCaseAuditCasesOutput }
 }
 
 function CaseCard({ row }: { row: CaseAuditCaseRow }) {
+  // STAGE-FIX-1 — the tenant's stage wording (settings.labels), not a local map.
+  const stageLabel = useApplicationStageLabel();
   const [open, setOpen] = useState(false);
 
   return (
@@ -127,7 +123,7 @@ function CaseCard({ row }: { row: CaseAuditCaseRow }) {
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
           <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">
-            {STAGE_LABEL[row.stage] ?? row.stage}
+            {stageLabel(row.stage)}
           </span>
           <span className="text-xs tabular-nums text-neutral-500">
             {row.eventCount} event{row.eventCount === 1 ? "" : "s"}

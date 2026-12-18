@@ -1,5 +1,5 @@
 import { cn } from "@/components/ui/cn";
-import { RecommendationText } from "@/components/TenantLabelsProvider";
+import { RecommendationText, StageText } from "@/components/TenantLabelsProvider";
 import type {
   RequisitionApprovalPriority,
   RequisitionApprovalOutcome,
@@ -161,24 +161,24 @@ export function HrRecChip({
   );
 }
 
-const STAGE_META: Record<HrCaseStage, { label: string; cls: string }> = {
-  tech_interview: { label: "Panel interview", cls: "bg-status-info-50 text-status-info-800" },
-  hr_round: { label: "HR round", cls: "bg-brand-50 text-brand-700" },
-  offer_drafted: { label: "Offer stage", cls: "bg-status-warning-50 text-status-warning-800" },
-  offer_accepted: { label: "Accepted", cls: "bg-status-positive-50 text-status-positive-700" },
+// Colours stay local; the wording is the tenant's stage label (STAGE-FIX-1).
+const STAGE_CLS: Record<HrCaseStage, string> = {
+  tech_interview: "bg-status-info-50 text-status-info-800",
+  hr_round: "bg-brand-50 text-brand-700",
+  offer_drafted: "bg-status-warning-50 text-status-warning-800",
+  offer_accepted: "bg-status-positive-50 text-status-positive-700",
 };
 
 export function StageChip({ stage, className }: { stage: HrCaseStage; className?: string }) {
-  const meta = STAGE_META[stage];
   return (
     <span
       className={cn(
         "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
-        meta.cls,
+        STAGE_CLS[stage],
         className,
       )}
     >
-      {meta.label}
+      <StageText stage={stage} />
     </span>
   );
 }

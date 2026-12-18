@@ -463,3 +463,34 @@ export const AI_INTERVIEW_EVIDENCE_STATUSES = [
   "skipped",
 ] as const;
 export type AiInterviewEvidenceStatus = (typeof AI_INTERVIEW_EVIDENCE_STATUSES)[number];
+
+// ─────────────────────────────────────────────────────────────────────────
+// Round labelling and stage rules for the AI assessment (`ai_async`) round
+// ─────────────────────────────────────────────────────────────────────────
+
+/** The interview mode of an AI assessment round. */
+export const AI_ASSESSMENT_MODE = "ai_async" as const;
+
+/**
+ * How a round is labelled for recruiters and candidates. An AI assessment can
+ * be sent before (or without) the rounds numbered ahead of it, so "Round 2 ·
+ * AI assessment" for a candidate who never had a Round 1 reads as a missing
+ * round. It shows its name only; every other mode keeps "Round N · name".
+ */
+export function interviewRoundLabel(
+  round: { roundNumber: number; roundName: string; mode: string | null | undefined },
+  separator = " · ",
+): string {
+  if (round.mode === AI_ASSESSMENT_MODE) return round.roundName;
+  return `Round ${round.roundNumber}${separator}${round.roundName}`;
+}
+
+/**
+ * Whether booking a round moves the application's stage forward
+ * (syncStageForRound and its SQL twin). An AI assessment does not: sending it
+ * is a screening step, not the panel interview the stage names. Human rounds
+ * keep the forward-only sync.
+ */
+export function roundSchedulingSyncsStage(mode: string | null | undefined): boolean {
+  return mode !== AI_ASSESSMENT_MODE;
+}

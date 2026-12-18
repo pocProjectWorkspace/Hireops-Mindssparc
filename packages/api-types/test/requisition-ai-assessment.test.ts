@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aiAssessmentCutoffSchema,
   aiAssessmentMixTotal,
+  aiAssessmentStageBlock,
   coerceAiAssessmentQuestions,
   meetsAiAssessmentCutoff,
   saveRequisitionAiQuestionsInputSchema,
@@ -135,5 +136,18 @@ describe("question set", () => {
 
   it("mix total", () => {
     expect(aiAssessmentMixTotal({ technical: 3, communication: 1, aptitude: 2 })).toBe(6);
+  });
+});
+
+describe("aiAssessmentStageBlock (STAGE-FIX-1: shared by server skip + bulk bar)", () => {
+  it("allows up to the round's stage, blocks past it and closed", () => {
+    expect(aiAssessmentStageBlock("shortlisted", "tech_interview")).toBeNull();
+    expect(aiAssessmentStageBlock("tech_interview", "tech_interview")).toBeNull();
+    expect(aiAssessmentStageBlock("hr_round", "tech_interview")).toBe("past_stage");
+    expect(aiAssessmentStageBlock("offer_drafted", "tech_interview")).toBe("past_stage");
+    expect(aiAssessmentStageBlock("hr_round", "hr_round")).toBeNull();
+    expect(aiAssessmentStageBlock("offer_accepted", "hr_round")).toBe("past_stage");
+    expect(aiAssessmentStageBlock("withdrawn", "tech_interview")).toBe("closed");
+    expect(aiAssessmentStageBlock("recruiter_rejected", "hr_round")).toBe("closed");
   });
 });
