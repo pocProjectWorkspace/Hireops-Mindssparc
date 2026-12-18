@@ -5,8 +5,10 @@ import { Button } from "@hireops/ui";
 import { Badge, Card } from "@/components/ui";
 import { CandidateShell } from "@/components/candidate/CandidateShell";
 import {
+  acquireMicrophone,
   baseContentType,
   pickRecorderMimeType,
+  releaseMicrophone,
   startRoundRecorder,
   voiceAvailability,
   type RoundRecorder,
@@ -117,6 +119,10 @@ interface SessionView {
 }
 
 /** The API's refusal envelope: `message` is candidate-facing copy already. */
+const MIC_REFUSED_NOTICE =
+  "We couldn't use your microphone, so please type this answer instead. " +
+  "Typed answers are a normal way to complete this round.";
+
 interface Refusal {
   ok: false;
   reason: string;
@@ -141,6 +147,9 @@ export function AiInterviewClient({ token }: { token: string }) {
   const [speaking, setSpeaking] = useState(false);
 
   const recorderRef = useRef<RoundRecorder | null>(null);
+  // AIA-FIX-1 — the microphone, granted at consent (before full screen) and
+  // handed to the recorder on the first spoken answer.
+  const micStreamRef = useRef<MediaStream | null>(null);
   const answerStartRef = useRef<number | null>(null);
   const mimeTypeRef = useRef<string | null>(null);
 
@@ -174,7 +183,13 @@ export function AiInterviewClient({ token }: { token: string }) {
   // Release the microphone if the candidate navigates away mid-round. The
   // answers already checkpointed are safe in storage; only the un-uploaded
   // tail is lost, which is what the resume rule then accounts for.
-  useEffect(() => () => recorderRef.current?.stop(), []);
+  useEffect(
+    () => () => {
+      recorderRef.current?.stop();
+      releaseMicrophone(micStreamRef.current);
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -227,12 +242,25 @@ export function AiInterviewClient({ token }: { token: string }) {
   }
 
   async function onConsent(granted: boolean) {
-    // Synchronously, inside the click, BEFORE any await — full screen needs a
-    // live user gesture. A refusal is swallowed; the round runs without it.
-    if (granted) requestFullscreenQuietly();
     setBusy(true);
     setError(null);
     try {
+      // AIA-FIX-1 — the microphone BEFORE full screen. A browser permission
+      // prompt drops the page out of full screen, which the integrity log then
+      // recorded as the candidate leaving. A candidate who chose to type is
+      // never asked; one who refuses types instead.
+      if (granted && mode === "voice" && voice.available && !micStreamRef.current) {
+        try {
+          micStreamRef.current = await acquireMicrophone();
+        } catch {
+          setMode("typed");
+          setNotice(MIC_REFUSED_NOTICE);
+        }
+      }
+      // Full screen needs a live user gesture. Straight after the click when no
+      // prompt was needed; after a slow prompt the browser may refuse, which is
+      // swallowed — the round runs without it and the banner offers another go.
+      if (granted) requestFullscreenQuietly();
       if (!granted) {
         // The decision is still written — a refusal is a fact about what the
         // candidate was asked and what they answered — so the call is made
@@ -258,7 +286,17 @@ export function AiInterviewClient({ token }: { token: string }) {
       if (!recorderRef.current) {
         const mime = mimeTypeRef.current;
         if (!mime) throw new Error("unsupported");
-        recorderRef.current = await startRoundRecorder(mime);
+        let stream = micStreamRef.current;
+        micStreamRef.current = null;
+        if (!stream) {
+          // Not granted at consent (the candidate chose to type, then switched
+          // to voice): the prompt drops full screen, so it is run as OUR prompt
+          // (not logged as leaving) and full screen is asked for again after.
+          const wasFullscreen = !!document.fullscreenElement;
+          stream = await integrity.duringPermissionPrompt(acquireMicrophone);
+          if (wasFullscreen && !document.fullscreenElement) requestFullscreenQuietly();
+        }
+        recorderRef.current = await startRoundRecorder(mime, stream);
       }
       answerStartRef.current = recorderRef.current.elapsedMs();
       setSpeaking(true);
@@ -267,10 +305,7 @@ export function AiInterviewClient({ token }: { token: string }) {
       // so the round continues in the other mode rather than stopping.
       setMode("typed");
       setSpeaking(false);
-      setNotice(
-        "We couldn't use your microphone, so please type this answer instead. " +
-          "Typed answers are a normal way to complete this round.",
-      );
+      setNotice(MIC_REFUSED_NOTICE);
     }
   }
 
@@ -368,7 +403,11 @@ export function AiInterviewClient({ token }: { token: string }) {
         new Promise<void>((resolve) => window.setTimeout(resolve, 1_500)),
       ]);
       const done = await post("/submit", durationSeconds ? { durationSeconds } : {});
-      if (done) recorderRef.current?.stop();
+      if (done) {
+        recorderRef.current?.stop();
+        releaseMicrophone(micStreamRef.current);
+        micStreamRef.current = null;
+      }
     } finally {
       setBusy(false);
     }
@@ -512,6 +551,18 @@ export function AiInterviewClient({ token }: { token: string }) {
                 {d.declineLabel}
               </Button>
             </div>
+            {voice.available ? (
+              <button
+                type="button"
+                className="self-start text-sm font-medium text-brand-700 hover:underline"
+                disabled={busy}
+                onClick={() => setMode(mode === "voice" ? "typed" : "voice")}
+              >
+                {mode === "voice"
+                  ? "I'd rather type my answers (no microphone needed)"
+                  : "I'll answer out loud (we'll ask for your microphone first)"}
+              </button>
+            ) : null}
             <p className="text-xs text-neutral-400">Disclosure version {d.version}</p>
           </Card>
         </RoundLayout>

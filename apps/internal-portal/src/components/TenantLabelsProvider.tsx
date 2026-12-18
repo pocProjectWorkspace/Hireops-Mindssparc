@@ -49,3 +49,13 @@ export function RecommendationText({ rec }: { rec: string }) {
   const label = useRecommendationLabel();
   return <>{label(rec)}</>;
 }
+
+/**
+ * STAGE-FIX-1 — client leaf that prints an application stage's tenant label,
+ * for components that may render on the server (e.g. StageChip), as
+ * RecommendationText does for recommendations.
+ */
+export function StageText({ stage }: { stage: string }) {
+  const label = useApplicationStageLabel();
+  return <>{label(stage)}</>;
+}

@@ -65,7 +65,10 @@ import type { AssembledAnswer } from "./ai-interview-evidence-answers";
  * BUMP IT WHENEVER THE PROMPT TEXT OR THE RESPONSE SCHEMA CHANGES — the
  * ticket, then the revision (n33b-v1, n42-v1, …).
  */
-export const AI_INTERVIEW_EVIDENCE_PROMPT_VERSION = "n44-v1";
+// n44-v2 (AIA-FIX-1): the rubric block lists only the criteria the session's
+// questions probe, so the report can no longer cite a scorecard criterion
+// (e.g. "motivation") that no question asked about.
+export const AI_INTERVIEW_EVIDENCE_PROMPT_VERSION = "n44-v2";
 
 /** Structured-output tool name for the forced-tool-use path. */
 export const AI_INTERVIEW_EVIDENCE_SCHEMA_NAME = "ai_interview_evidence";
@@ -159,6 +162,22 @@ export const aiInterviewEvidenceAiJsonSchema = z.toJSONSchema(aiInterviewEvidenc
   target: "draft-2020-12",
 });
 
+/**
+ * The round rubric cut down to the criteria the session's questions actually
+ * probe, in rubric order. The scorecard rubric a human panellist uses can be
+ * wider than the AI question set (a 5-criterion rubric, 3 criteria asked
+ * about); evidence for a criterion nobody asked about would read as a gap in
+ * the candidate. A question whose key is missing from the rubric adds nothing
+ * here (its label falls back to the key, as in assembleAnswers).
+ */
+export function rubricUsedByQuestions(
+  rubric: readonly ScorecardCriterion[],
+  questions: readonly { rubricKey: string }[],
+): ScorecardCriterion[] {
+  const used = new Set(questions.map((q) => q.rubricKey));
+  return rubric.filter((c) => used.has(c.key));
+}
+
 /** One question and the candidate's answer to it, as the prompt renders it. */
 export interface EvidencePromptQuestion {
   key: string;
@@ -195,7 +214,7 @@ export function toEvidencePromptQuestions(
 export interface BuildAiInterviewEvidencePromptInput {
   /** In the frozen order the candidate was asked them. */
   questions: EvidencePromptQuestion[];
-  /** The round's resolved rubric — what `rubricKey` points into. */
+  /** The round's resolved rubric, cut to the criteria the questions probe (rubricUsedByQuestions). */
   rubric: ScorecardCriterion[];
   /** interview_plans.competency_focus for this round. Often empty. */
   competencyFocus: string[];
@@ -254,8 +273,8 @@ export function buildAiInterviewEvidencePrompt(
   const lines: string[] = [
     "Organise the evidence from this AI interview round.",
     "",
-    "ROUND RUBRIC (the criteria a human panellist on this round is scored against; each",
-    "question below names the criterion it was written to probe):",
+    "RUBRIC (the criteria the questions below were written to probe; each question names",
+    "its own criterion). Report evidence ONLY against these criteria:",
     renderRubric(input.rubric),
     "",
     "COMPETENCY FOCUS FOR THIS ROUND",
@@ -290,7 +309,8 @@ export function buildAiInterviewEvidencePrompt(
     "  - quote: an exact copy from the answer that shows it, or null. questionKey: that",
     "    answer's key, or null.",
     `- summary: <= ${L.summaryMax} chars, a factual recap of what the answers covered and which`,
-    "  rubric criteria no answer spoke to. No judgement words, no verdict.",
+    "  rubric criteria listed above no answer spoke to. Mention no other criteria. No",
+    "  judgement words, no verdict.",
     "",
     "Return JSON only matching this shape:",
     "{",

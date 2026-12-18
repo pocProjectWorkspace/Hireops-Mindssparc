@@ -44,6 +44,8 @@ import type { AiInterviewIntegrityEventType } from "@hireops/api-types";
 const FLUSH_DEBOUNCE_MS = 1_500;
 /** How long to wait after a blur to see whether the tab went hidden too. */
 const BLUR_SETTLE_MS = 250;
+/** How long after our permission prompt settles its fullscreen exit is still ours. */
+const PERMISSION_SETTLE_MS = 500;
 /** Mirrors the API's per-call limit; a bigger buffer is sent in slices. */
 const BATCH_MAX = 50;
 
@@ -62,6 +64,12 @@ export interface IntegrityLog {
   requestFullscreen: () => void;
   /** Send whatever is buffered. Resolves when sent (or failed) — never rejects. */
   flush: () => Promise<void>;
+  /**
+   * Run a browser permission prompt WE triggered (the microphone). Browsers
+   * drop full screen to show the prompt; that exit, and the re-entry that
+   * follows it, are ours rather than the candidate's, so they are not logged.
+   */
+  duringPermissionPrompt: <T>(prompt: () => Promise<T>) => Promise<T>;
 }
 
 /** Ask the browser for full screen, silently accepting a refusal. */
@@ -94,6 +102,9 @@ export function useIntegrityLog({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const bufferRef = useRef<PendingEvent[]>([]);
+  // AIA-FIX-1 safety net — see duringPermissionPrompt.
+  const permissionPendingRef = useRef(false);
+  const suppressedExitRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const questionKeyRef = useRef<string | null>(questionKey);
   useEffect(() => {
@@ -180,9 +191,20 @@ export function useIntegrityLog({
       const inFullscreen = !!document.fullscreenElement;
       setIsFullscreen(inFullscreen);
       if (!inFullscreen) {
+        if (permissionPendingRef.current) {
+          // Our own permission prompt took the page out of full screen.
+          suppressedExitRef.current = true;
+          return;
+        }
         fullscreenExitAt = Date.now();
         push("fullscreen_exit");
       } else {
+        if (suppressedExitRef.current) {
+          // Back from the prompt-caused exit: nothing to record either way.
+          suppressedExitRef.current = false;
+          fullscreenExitAt = null;
+          return;
+        }
         push("fullscreen_enter", fullscreenExitAt === null ? null : Date.now() - fullscreenExitAt);
         fullscreenExitAt = null;
       }
@@ -248,10 +270,23 @@ export function useIntegrityLog({
     };
   }, [active, flushNow]);
 
+  const duringPermissionPrompt = useCallback(async <T>(prompt: () => Promise<T>): Promise<T> => {
+    permissionPendingRef.current = true;
+    try {
+      return await prompt();
+    } finally {
+      // The fullscreenchange for the prompt can land a beat after it settles.
+      window.setTimeout(() => {
+        permissionPendingRef.current = false;
+      }, PERMISSION_SETTLE_MS);
+    }
+  }, []);
+
   return {
     fullscreenSupported,
     isFullscreen,
     requestFullscreen: requestFullscreenQuietly,
     flush,
+    duringPermissionPrompt,
   };
 }

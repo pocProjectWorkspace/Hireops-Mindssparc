@@ -29,6 +29,7 @@ import {
   isSlotFree,
   resolveSchedulingSettings,
   resolveScorecardCriteria,
+  roundSchedulingSyncsStage,
   slotEngineConfigFrom,
   type ComputeSlotsInput,
   type Interval,
@@ -1123,11 +1124,14 @@ async function insertBookedInterview(
   }
 
   // Forward-only stage sync (doScheduleRound's syncStageForRound, in SQL).
+  // Skipped for an AI assessment round, same as doScheduleRound (AIA-FIX-1).
   const target: ApplicationStage = scorecardTemplate === "hr" ? "hr_round" : "tech_interview";
-  const [app] = await tx<{ current_stage: ApplicationStage }[]>`
-    SELECT current_stage FROM public.applications
-    WHERE tenant_id = ${tenantId} AND id = ${offer.application_id} FOR UPDATE
-  `;
+  const [app] = roundSchedulingSyncsStage(offer.mode)
+    ? await tx<{ current_stage: ApplicationStage }[]>`
+        SELECT current_stage FROM public.applications
+        WHERE tenant_id = ${tenantId} AND id = ${offer.application_id} FOR UPDATE
+      `
+    : [];
   if (app && (STAGE_ORDER[target] ?? 0) > (STAGE_ORDER[app.current_stage] ?? 0)) {
     await tx`
       INSERT INTO public.application_state_transitions

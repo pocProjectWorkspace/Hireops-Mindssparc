@@ -11,7 +11,7 @@ import { Select, Switch } from "@hireops/ui";
 import { Card, TableShell, Thead, Th, Tbody, Tr, Td } from "@/components/ui";
 import { PageHeader } from "@/components/patterns";
 import { PageContainer } from "@/components/nav/PageContainer";
-import { applicationStageLabel } from "@/lib/labels";
+import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
 import { trpc, handleTRPCError } from "@/lib/trpc-client";
 
 /**
@@ -33,22 +33,25 @@ const NONE = "__none__";
 // The stages a gate may sensibly point at — the forward pipeline stages. Missing
 // info gates candidacy at eligibility (tech_interview) and offer prerequisites
 // (offer_drafted) by default; the full set is offered for flexibility.
-const GATE_STAGE_OPTIONS: { value: ApplicationStage; label: string }[] = [
-  { value: "shortlisted", label: "Shortlist" },
-  { value: "tech_interview", label: "Panel interview" },
-  { value: "hr_round", label: "HR round" },
-  { value: "offer_drafted", label: "Offer" },
-  { value: "offer_accepted", label: "Offer accepted" },
+// STAGE-FIX-1 — wording comes from the tenant's stage labels (settings.labels).
+const GATE_STAGES: ApplicationStage[] = [
+  "shortlisted",
+  "tech_interview",
+  "hr_round",
+  "offer_drafted",
+  "offer_accepted",
 ];
-
-function stageLabel(stage: ApplicationStage | null): string {
-  if (stage === null) return "Doesn't gate";
-  return GATE_STAGE_OPTIONS.find((o) => o.value === stage)?.label ?? applicationStageLabel(stage);
-}
 
 export function CandidateFieldsClient({ initial }: { initial: GetCandidateFieldPolicyOutput }) {
   const query = trpc.getCandidateFieldPolicy.useQuery(undefined, { initialData: initial });
   const fields = query.data?.fields ?? [];
+  const applicationStageLabel = useApplicationStageLabel();
+  const gateStageOptions = GATE_STAGES.map((value) => ({
+    value,
+    label: applicationStageLabel(value),
+  }));
+  const stageLabel = (stage: ApplicationStage | null): string =>
+    stage === null ? "Doesn't gate" : applicationStageLabel(stage);
 
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -182,7 +185,7 @@ export function CandidateFieldsClient({ initial }: { initial: GetCandidateFieldP
                   <Td label="Blocks advancement">
                     {isRequired ? (
                       <Select
-                        options={[{ value: NONE, label: "Doesn't gate" }, ...GATE_STAGE_OPTIONS]}
+                        options={[{ value: NONE, label: "Doesn't gate" }, ...gateStageOptions]}
                         value={field.blocksAdvanceStage ?? NONE}
                         onValueChange={(v) =>
                           saveGate(field, v === NONE ? null : (v as ApplicationStage))

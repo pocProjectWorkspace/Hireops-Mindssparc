@@ -109,6 +109,22 @@ export function voiceAvailability(input: {
   return { available: true, reason: null };
 }
 
+/**
+ * Ask for the microphone. AIA-FIX-1: the candidate page calls this BEFORE it
+ * asks for full screen, because a browser permission prompt drops the page out
+ * of full screen (and the integrity log would record that as the candidate
+ * leaving). Rejects when the candidate or the browser refuses.
+ */
+export function acquireMicrophone(): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
+/** Release a stream we acquired but never handed to a recorder. */
+export function releaseMicrophone(stream: MediaStream | null): void {
+  if (!stream) return;
+  for (const track of stream.getTracks()) track.stop();
+}
+
 export interface RoundRecorder {
   /** The mime the recorder is actually producing, e.g. `audio/webm;codecs=opus`. */
   readonly mimeType: string;
@@ -131,8 +147,12 @@ export interface RoundRecorder {
  * leaves behind the answers already checkpointed, and `requestData()` at each
  * boundary has less to flush.
  */
-export async function startRoundRecorder(mimeType: string): Promise<RoundRecorder> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+export async function startRoundRecorder(
+  mimeType: string,
+  /** A microphone stream already granted (acquireMicrophone); asked for if absent. */
+  existingStream?: MediaStream | null,
+): Promise<RoundRecorder> {
+  const stream = existingStream ?? (await acquireMicrophone());
   const recorder = new MediaRecorder(stream, { mimeType });
   const chunks: Blob[] = [];
   recorder.addEventListener("dataavailable", (event) => {

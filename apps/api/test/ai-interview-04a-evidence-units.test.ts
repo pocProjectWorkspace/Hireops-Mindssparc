@@ -27,6 +27,8 @@ import {
 import {
   aiInterviewEvidenceAiSchema,
   buildAiInterviewEvidencePrompt,
+  rubricUsedByQuestions,
+  toEvidencePromptQuestions,
   type AiInterviewEvidenceAiResponse,
 } from "../../../apps/workers/src/lib/ai-interview-evidence-prompt.js";
 
@@ -474,5 +476,93 @@ describe("no score anywhere — schemas and prompt", () => {
     expect(built.user).toContain("transcript of this answer is unavailable");
     expect(built.user).toContain("- Do you hold a CPA?");
     expect(built.user).toMatch(/not\s+told the pass mark/);
+  });
+});
+
+// AIA-FIX-1 — the report cited scorecard criteria ("collaboration",
+// "motivation") that no question in the session probed.
+describe("rubric restricted to the criteria the questions probe", () => {
+  const WIDE_RUBRIC = [
+    { key: "role_competence", label: "Role competence" },
+    { key: "collaboration", label: "Collaboration" },
+    { key: "problem_solving", label: "Problem solving" },
+    { key: "motivation", label: "Motivation" },
+    { key: "communication", label: "Communication" },
+  ];
+  const SESSION_QUESTIONS: AiInterviewQuestion[] = [
+    { key: "q1", prompt: "Walk me through a close.", rubricKey: "role_competence" },
+    { key: "q2", prompt: "A problem with no obvious fix?", rubricKey: "problem_solving" },
+    { key: "q3", prompt: "Explain a variance to a manager.", rubricKey: "communication" },
+    { key: "q4", prompt: "Another close question.", rubricKey: "role_competence" },
+  ];
+
+  it("keeps only the used criteria, in rubric order, once each", () => {
+    expect(rubricUsedByQuestions(WIDE_RUBRIC, SESSION_QUESTIONS).map((c) => c.key)).toEqual([
+      "role_competence",
+      "problem_solving",
+      "communication",
+    ]);
+  });
+
+  it("ignores a question key the rubric does not have", () => {
+    expect(
+      rubricUsedByQuestions(WIDE_RUBRIC, [{ rubricKey: "not_on_rubric" }]).map((c) => c.key),
+    ).toEqual([]);
+  });
+
+  it("the prompt no longer lists the unused criteria", () => {
+    const rubric = rubricUsedByQuestions(WIDE_RUBRIC, SESSION_QUESTIONS);
+    const assembled = assembleAnswers({
+      questions: SESSION_QUESTIONS,
+      answers: coerceEvidenceAnswers({
+        answers: [{ questionKey: "q1", mode: "typed", text: "I run the month-end close." }],
+      }),
+      segments: null,
+      rubric,
+    });
+    const built = buildAiInterviewEvidencePrompt({
+      questions: toEvidencePromptQuestions(assembled),
+      rubric,
+      competencyFocus: [],
+      knockouts: [],
+    });
+    expect(built.user).toContain("[role_competence]");
+    expect(built.user).not.toContain("[collaboration]");
+    expect(built.user).not.toContain("[motivation]");
+  });
+
+  it("reconcile drops evidence the model files under an unused criterion", () => {
+    const rubric = rubricUsedByQuestions(WIDE_RUBRIC, SESSION_QUESTIONS);
+    const assembled = assembleAnswers({
+      questions: SESSION_QUESTIONS,
+      answers: coerceEvidenceAnswers({
+        answers: [{ questionKey: "q1", mode: "typed", text: "I run the month-end close." }],
+      }),
+      segments: null,
+      rubric,
+    });
+    const r = reconcileEvidence({
+      raw: {
+        questions: [
+          {
+            questionKey: "q1",
+            relevance: "addresses",
+            relevanceNote: "Describes the close.",
+            rubric: [
+              { rubricKey: "role_competence", coverage: "covered", note: "x", quotes: [] },
+              { rubricKey: "motivation", coverage: "partial", note: "x", quotes: ["close"] },
+            ],
+          },
+        ],
+        knockouts: [],
+        summary: "x",
+      },
+      answers: assembled,
+      rubric,
+      knockouts: [],
+    });
+    const keys = r.questions.flatMap((q) => q.rubric.map((c) => c.rubricKey));
+    expect(keys).not.toContain("motivation");
+    expect(r.quotesDropped).toBe(1);
   });
 });

@@ -6,7 +6,11 @@ import { Button } from "@hireops/ui";
 import { Badge, EmptyState, Card } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { trpc } from "@/lib/trpc-client";
-import type { InterviewRow, InterviewRecommendation } from "@hireops/api-types";
+import {
+  interviewRoundLabel,
+  type InterviewRow,
+  type InterviewRecommendation,
+} from "@hireops/api-types";
 import { useRecommendationLabel } from "@/components/TenantLabelsProvider";
 import { PageContainer } from "@/components/nav/PageContainer";
 import { InterviewRecordingSection } from "./InterviewRecordingSection";
@@ -130,6 +134,9 @@ function InterviewCardRow({
   // PC-11 — the all-rounds assessment for this candidate (+ PC-12 decision).
   const [showAssessment, setShowAssessment] = useState(false);
   const isAiRound = iv.mode === "ai_async";
+  // AIA-FIX-1 — the round stays `scheduled` after the candidate submits (a
+  // recruiter completes it), so key the card off the answers instead.
+  const aiAnswersIn = isAiRound && !!iv.aiAnswersReceivedAt;
   const confirmed = !!iv.candidateConfirmedAt;
   const allFeedbackIn =
     iv.panel.length > 0 && iv.panel.every((p) => p.feedbackState === "submitted");
@@ -149,7 +156,7 @@ function InterviewCardRow({
               {iv.candidateName ?? "Candidate"}
             </p>
             <p className="truncate text-xs text-neutral-500">
-              {iv.positionTitle} · Round {iv.roundNumber}
+              {iv.positionTitle} · {isAiRound ? interviewRoundLabel(iv) : `Round ${iv.roundNumber}`}
               <span className="ml-1 text-neutral-400">({MODE_LABEL[iv.mode] ?? iv.mode})</span>
             </p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -171,6 +178,7 @@ function InterviewCardRow({
                 </span>
               ) : null}
               {allFeedbackIn && isScheduled ? <Badge tone="success">Ready to close</Badge> : null}
+              {aiAnswersIn && isScheduled ? <Badge tone="success">Answers received</Badge> : null}
             </div>
           </div>
         </div>
@@ -224,13 +232,15 @@ function InterviewCardRow({
                 {showAiRound ? "Hide AI assessment" : "AI assessment"}
               </button>
             ) : null}
-            <a
-              href={boardHref}
-              className="inline-flex h-8 items-center rounded-button bg-brand-600 px-3 text-xs font-medium text-white transition-colors hover:bg-brand-700"
-            >
-              {iv.status === "completed" ? "Open board" : "Start"}
-            </a>
-            {isScheduled ? (
+            {aiAnswersIn && isScheduled ? null : (
+              <a
+                href={boardHref}
+                className="inline-flex h-8 items-center rounded-button bg-brand-600 px-3 text-xs font-medium text-white transition-colors hover:bg-brand-700"
+              >
+                {iv.status === "completed" ? "Open board" : "Start"}
+              </a>
+            )}
+            {isScheduled && !aiAnswersIn ? (
               <Button
                 variant="secondary"
                 size="sm"

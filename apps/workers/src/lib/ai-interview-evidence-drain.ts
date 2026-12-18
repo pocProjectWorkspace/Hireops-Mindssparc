@@ -66,6 +66,7 @@ import {
   aiInterviewEvidenceAiJsonSchema,
   aiInterviewEvidenceAiSchema,
   buildAiInterviewEvidencePrompt,
+  rubricUsedByQuestions,
   toEvidencePromptQuestions,
   type AiInterviewEvidenceAiResponse,
 } from "./ai-interview-evidence-prompt";
@@ -308,6 +309,9 @@ async function processRow(row: ClaimedRow, log: Logger): Promise<RowOutcome> {
 
   // ── 4. Round context ───────────────────────────────────────────────────
   const round = await loadRoundContext(row.tenant_id, row.interview_id);
+  // Only the criteria the questions probe (AIA-FIX-1): the scorecard rubric can
+  // be wider than the question set, and the report must not cite the rest.
+  const rubric = rubricUsedByQuestions(round.rubric, questions);
 
   // ── 5. Answers ─────────────────────────────────────────────────────────
   // Masked per answer (not over the whole prompt) so the text quotes are
@@ -316,7 +320,7 @@ async function processRow(row: ClaimedRow, log: Logger): Promise<RowOutcome> {
     questions,
     answers,
     segments,
-    rubric: round.rubric,
+    rubric,
   }).map((a) => (a.text === null ? a : { ...a, text: maskPiiIf(aiSettings.piiMasking, a.text) }));
 
   const answeredCount = assembled.filter((a) => a.text !== null).length;
@@ -349,7 +353,7 @@ async function processRow(row: ClaimedRow, log: Logger): Promise<RowOutcome> {
   // ── 6. The model call ──────────────────────────────────────────────────
   const built = buildAiInterviewEvidencePrompt({
     questions: toEvidencePromptQuestions(assembled),
-    rubric: round.rubric,
+    rubric,
     competencyFocus: round.competencyFocus,
     knockouts: round.knockouts,
   });
@@ -373,7 +377,7 @@ async function processRow(row: ClaimedRow, log: Logger): Promise<RowOutcome> {
   const reconciled = reconcileEvidence({
     raw,
     answers: assembled,
-    rubric: round.rubric,
+    rubric,
     knockouts: round.knockouts,
   });
   const evidence = aiInterviewEvidenceSchema.parse({

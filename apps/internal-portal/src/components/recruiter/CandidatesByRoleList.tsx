@@ -47,7 +47,12 @@ import {
   useScreeningScoreVisible,
 } from "@/components/ScreeningScoreProvider";
 import { AssessmentSendResult } from "@/components/requisitions/AiAssessmentCard";
-import { BulkActionsBar, skipReasonLabel, type BulkSelection } from "./BulkActionsBar";
+import {
+  BulkActionsBar,
+  skipReasonLabel,
+  type BulkSelection,
+  type SelectedStageCounts,
+} from "./BulkActionsBar";
 import { ListPager } from "./ListPager";
 import {
   ScreeningEvidenceRows,
@@ -181,49 +186,59 @@ export function RowActions({
   const busy = advance.isPending || reject.isPending;
 
   return (
-    <div className="flex items-center justify-end gap-1">
-      <DiverseSlateMoveHint applicationId={row.applicationId} nextStage={next} />
-      <button
-        type="button"
-        onClick={onOpen}
-        className="rounded-button px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
-        title="Open candidate detail"
-      >
-        View
-      </button>
-      <button
-        type="button"
-        disabled={!next || terminal || busy}
-        onClick={() => {
-          if (!next) return;
-          // Into the interview stage = schedule the next round (booking it
-          // moves the candidate); a bare stage move skipped Round 1.
-          if (next === "tech_interview") {
-            onSchedule();
-            return;
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center justify-end gap-1">
+        <DiverseSlateMoveHint applicationId={row.applicationId} nextStage={next} />
+        <button
+          type="button"
+          onClick={onOpen}
+          className="rounded-button px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
+          title="Open candidate detail"
+        >
+          View
+        </button>
+        <button
+          type="button"
+          disabled={!next || terminal || busy}
+          onClick={() => {
+            if (!next) return;
+            // Into the interview stage = schedule the next round (booking it
+            // moves the candidate); a bare stage move skipped Round 1.
+            if (next === "tech_interview") {
+              onSchedule();
+              return;
+            }
+            advance.mutate({ applicationId: row.applicationId, targetStage: next });
+          }}
+          className="rounded-button px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
+          title={
+            next === "tech_interview"
+              ? "Schedule the next interview round"
+              : next
+                ? `Advance to ${stageLabel(next)}`
+                : "No further stage"
           }
-          advance.mutate({ applicationId: row.applicationId, targetStage: next });
-        }}
-        className="rounded-button px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-        title={
-          next === "tech_interview"
-            ? "Schedule the next interview round"
-            : next
-              ? `Advance to ${stageLabel(next)}`
-              : "No further stage"
-        }
-      >
-        {next === "tech_interview" ? "Schedule" : "Advance"}
-      </button>
-      <button
-        type="button"
-        disabled={terminal || busy}
-        onClick={() => reject.mutate({ applicationId: row.applicationId })}
-        className="rounded-button px-2 py-1 text-xs font-medium text-status-error-700 hover:bg-status-error-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-        title="Reject candidate"
-      >
-        Reject
-      </button>
+        >
+          {next === "tech_interview" ? "Schedule" : "Advance"}
+        </button>
+        <button
+          type="button"
+          disabled={terminal || busy}
+          onClick={() => reject.mutate({ applicationId: row.applicationId })}
+          className="rounded-button px-2 py-1 text-xs font-medium text-status-error-700 hover:bg-status-error-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
+          title="Reject candidate"
+        >
+          Reject
+        </button>
+      </div>
+      {/* STAGE-FIX-1 — a refused advance (a stage gate's BAD_REQUEST) used to
+          vanish silently; keep the server's reason beside the button until the
+          next attempt. */}
+      {advance.error ? (
+        <p role="alert" className="max-w-xs text-right text-xs text-status-error-700">
+          {advance.error.message}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -589,6 +604,19 @@ export function CandidatesByRoleList({
     : checked.size > 0
       ? { mode: "ids", applicationIds: [...checked] }
       : null;
+  // STAGE-FIX-1 — stages of the selection, so the bar can warn before a
+  // backward move and hide "Send AI assessment" when nobody can take it.
+  // "All matching" is only known under a stage filter (every row shares it).
+  let selectedStageCounts: SelectedStageCounts | null = null;
+  if (allMatching) {
+    selectedStageCounts = filter.stage ? { [filter.stage]: total } : null;
+  } else {
+    const counts: SelectedStageCounts = {};
+    for (const r of pageRows) {
+      if (checked.has(r.applicationId)) counts[r.stage] = (counts[r.stage] ?? 0) + 1;
+    }
+    selectedStageCounts = counts;
+  }
   // The reject preview names the role when the selection is exactly one role.
   let previewRequisitionId: string | null = null;
   if (allMatching) {
@@ -807,6 +835,7 @@ export function CandidatesByRoleList({
           selection={selection}
           count={selectionCount}
           previewRequisitionId={previewRequisitionId}
+          selectedStageCounts={selectedStageCounts}
           onDone={(res) => {
             setLastResult(res);
             setAssessmentResult(null);
@@ -996,6 +1025,9 @@ function BulkResultBanner({
               {": "}
               {skipReasonLabel(r.skipReason)}
               {r.skipReason === "gate_blocked" && r.message ? ` — ${r.message}` : ""}
+              {r.skipReason === "backward_move" && r.fromStage
+                ? ` — at ${stageLabel(r.fromStage)}`
+                : ""}
             </li>
           ))}
         </ul>

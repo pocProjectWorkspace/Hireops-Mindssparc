@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
   AI_ASSESSMENT_SEND_MAX,
   BULK_MOVE_MAX,
+  aiAssessmentStageBlock,
+  isBackwardStageMove,
   type ApplicationStage,
   type BulkMoveApplicationsInput,
   type BulkMoveApplicationsOutput,
@@ -30,6 +32,16 @@ import { useCapabilityFilter } from "@/components/CapabilitiesProvider";
 
 export type BulkSelection = BulkMoveApplicationsInput["selection"];
 
+/** How many selected candidates sit at each stage (null = not known here). */
+export type SelectedStageCounts = Partial<Record<ApplicationStage, number>>;
+
+/**
+ * STAGE-FIX-1 — the stage an AI assessment round belongs to for most roles (an
+ * HR-template round belongs to hr_round; the bar can't see a role's round, so it
+ * uses the common case and the server's per-row skip still decides).
+ */
+const AI_ASSESSMENT_ROUND_STAGE: ApplicationStage = "tech_interview";
+
 const MOVE_TARGETS: ApplicationStage[] = [
   "recruiter_review",
   "shortlisted",
@@ -43,11 +55,18 @@ export function BulkActionsBar({
   selection,
   count,
   previewRequisitionId,
+  selectedStageCounts,
   onDone,
   onAssessmentsSent,
   onClear,
 }: {
   selection: BulkSelection;
+  /**
+   * STAGE-FIX-1 — stages of the selected candidates, when the list knows them
+   * (checked rows on the page, or "all matching" under a stage filter). null
+   * when "all matching" spans stages the page has not loaded.
+   */
+  selectedStageCounts: SelectedStageCounts | null;
   /** How many applications the selection covers (page ids, or all matching). */
   count: number;
   /** Role whose title the reject preview uses, when the selection is one role. */
@@ -96,6 +115,28 @@ export function BulkActionsBar({
   const run = (input: Omit<BulkMoveApplicationsInput, "selection">) =>
     bulk.mutate({ ...input, selection });
 
+  const stageEntries = selectedStageCounts
+    ? (Object.entries(selectedStageCounts) as [ApplicationStage, number][]).filter(([, n]) => n > 0)
+    : null;
+  // STAGE-FIX-1 — a move_to_stage that would step some selected candidates
+  // BACK to an earlier stage. The server skips those rows unless the request
+  // carries allowBackward, which is sent only from the confirm below.
+  const pendingTarget =
+    pendingMove?.action === "move_to_stage" ? (pendingMove.targetStage ?? null) : null;
+  const backwardFrom =
+    pendingTarget && stageEntries
+      ? stageEntries.filter(([stage]) => isBackwardStageMove(stage, pendingTarget))
+      : [];
+  const backwardCount = backwardFrom.reduce((sum, [, n]) => sum + n, 0);
+  // STAGE-FIX-1 — offer "Send AI assessment" only when at least one selected
+  // candidate could still take it (same rule as the server's per-row skip).
+  const assessmentOffered =
+    stageEntries === null ||
+    stageEntries.length === 0 ||
+    stageEntries.some(
+      ([stage]) => aiAssessmentStageBlock(stage, AI_ASSESSMENT_ROUND_STAGE) === null,
+    );
+
   return (
     <div
       role="region"
@@ -142,7 +183,7 @@ export function BulkActionsBar({
         >
           Move
         </Button>
-        {canSee(["interviews.manage"]) ? (
+        {canSee(["interviews.manage"]) && assessmentOffered ? (
           <Button
             size="sm"
             variant="secondary"
@@ -193,7 +234,36 @@ export function BulkActionsBar({
           {assess.error.message}
         </p>
       ) : null}
-      {pendingMove && !bulk.isPending ? (
+      {pendingMove && !bulk.isPending && backwardCount > 0 && pendingTarget ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm backward move"
+          className="flex w-full flex-wrap items-center gap-2 rounded-md border border-status-warning-300 bg-status-warning-50 px-3 py-2 text-sm"
+        >
+          <span className="text-neutral-800">
+            <span className="font-medium">
+              {backwardCount.toLocaleString("en-IN")} of {count.toLocaleString("en-IN")} candidate
+              {count === 1 ? "" : "s"} will move backwards
+            </span>{" "}
+            to {stageLabel(pendingTarget)} (from{" "}
+            {backwardFrom
+              .map(([stage, n]) => `${stageLabel(stage)}: ${n.toLocaleString("en-IN")}`)
+              .join(", ")}
+            ). Move them back?
+          </span>
+          <Button size="sm" onClick={() => run({ ...pendingMove, allowBackward: true })}>
+            Move back anyway
+          </Button>
+          {backwardCount < count ? (
+            <Button size="sm" variant="secondary" onClick={() => run(pendingMove)}>
+              Skip those, move the rest
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={() => setPendingMove(null)}>
+            Cancel
+          </Button>
+        </div>
+      ) : pendingMove && !bulk.isPending ? (
         <div
           role="alertdialog"
           aria-label="Confirm bulk move"
@@ -206,6 +276,9 @@ export function BulkActionsBar({
                   pendingMove.targetStage ?? moveTarget,
                 )}?`}{" "}
             Anyone a stage gate blocks is skipped and listed with the reason.
+            {pendingTarget && stageEntries === null
+              ? ` Anyone already past ${stageLabel(pendingTarget)} is skipped, not moved back.`
+              : ""}
           </span>
           <Button size="sm" onClick={() => run(pendingMove)}>
             Confirm
@@ -338,6 +411,8 @@ export function skipReasonLabel(reason: string | null): string {
       return "Already at that stage";
     case "gate_blocked":
       return "Blocked by a stage check";
+    case "backward_move":
+      return "Already past that stage (not moved back)";
     case "not_found":
       return "Not found";
     default:

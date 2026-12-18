@@ -42,6 +42,19 @@ const RELEVANCE_LABEL: Record<AiInterviewRelevance, string> = {
   off_topic: "Off topic",
   no_answer: "No answer",
 };
+/**
+ * The model's `no_answer` verdict on a question the candidate DID answer (a
+ * throwaway typed line, a voice window with no speech in it) must not read as
+ * "No answer" next to a header that counts it as answered (AIA-FIX-1).
+ */
+const NO_USABLE_EVIDENCE_LABEL = "No usable evidence";
+
+function relevanceLabel(relevance: AiInterviewRelevance, submitted: boolean): string {
+  return relevance === "no_answer" && submitted
+    ? NO_USABLE_EVIDENCE_LABEL
+    : RELEVANCE_LABEL[relevance];
+}
+
 const RELEVANCE_TONE: Record<AiInterviewRelevance, BadgeTone> = {
   addresses: "success",
   partially_addresses: "warning",
@@ -72,6 +85,10 @@ const KNOCKOUT_TONE: Record<AiInterviewKnockoutStatus, BadgeTone> = {
 };
 
 const POLL_MS = 10_000;
+
+function isInFlight(status: string | undefined): boolean {
+  return status === "pending" || status === "processing";
+}
 
 function fmtWhen(iso: string | null): string {
   if (!iso) return "—";
@@ -116,10 +133,16 @@ export function AiInterviewEvidencePanel({
     { interviewId },
     {
       // Auto-refresh only while the drain is working on it.
-      refetchInterval: (query) => {
-        const status = query.state.data?.status;
-        return status === "pending" || status === "processing" ? POLL_MS : false;
-      },
+      refetchInterval: (query) => (isInFlight(query.state.data?.status) ? POLL_MS : false),
+      // AIA-FIX-1: a cached "pending" read must never be trusted. With the app
+      // default (30 s stale time) a surface that mounts, or regains focus, with
+      // a pending report cached kept showing "Preparing…" until the next poll,
+      // and polling pauses entirely in a hidden tab — so the candidate drawer
+      // could lag the Interviews page. In-flight reads are always stale (any
+      // mount/focus refetches at once) and keep polling in the background; a
+      // finished report keeps the normal caching.
+      staleTime: (query) => (isInFlight(query.state.data?.status) ? 0 : 30_000),
+      refetchIntervalInBackground: true,
     },
   );
   const regenerate = trpc.regenerateAiInterviewEvidence.useMutation({
@@ -263,10 +286,20 @@ function EvidenceReport({
 
   const unavailable = (qe: AiInterviewQuestionEvidence) =>
     qe.transcriptUnavailable || answerByKey.get(qe.questionKey)?.transcriptUnavailable === true;
+  // Submitted = the candidate sent an answer, whether or not it held usable
+  // text. evidence.meta.answeredCount counts only answers WITH text (a voice
+  // answer with no speech in its window, or a lost transcript, is not in it),
+  // which is why it could read "5 of 6 answered" with six answers stored.
+  const submitted = (qe: AiInterviewQuestionEvidence) =>
+    (qe.answerMode ?? answerByKey.get(qe.questionKey)?.mode ?? null) !== null;
 
+  const submittedCount = questions.filter(submitted).length;
   const addressed = questions.filter((qe) => qe.relevance === "addresses").length;
   const partially = questions.filter((qe) => qe.relevance === "partially_addresses").length;
   const unavailableCount = questions.filter(unavailable).length;
+  const noUsableCount = questions.filter(
+    (qe) => submitted(qe) && !unavailable(qe) && qe.relevance === "no_answer",
+  ).length;
 
   // Rubric tallies across questions. A lost transcript is not counted as
   // "not covered" — that would turn a pipeline gap into a fact about the person.
@@ -294,8 +327,9 @@ function EvidenceReport({
       {/* ── summary strip ── */}
       <div className="rounded-md border border-neutral-200 bg-neutral-50/60 p-2">
         <p className="text-neutral-700">
-          {evidence.meta.answeredCount} of {evidence.meta.questionCount} answered · {addressed}{" "}
-          fully address the question · {partially} partially
+          {submittedCount} of {evidence.meta.questionCount} answered · {addressed} fully address the
+          question · {partially} partially
+          {noUsableCount > 0 ? ` · ${noUsableCount} with no usable evidence` : ""}
           {unavailableCount > 0 ? ` · ${unavailableCount} transcript unavailable` : ""}
         </p>
         {tallies.size > 0 ? (
@@ -318,6 +352,7 @@ function EvidenceReport({
             qe={qe}
             answer={answerByKey.get(qe.questionKey) ?? null}
             unavailable={unavailable(qe)}
+            submitted={submitted(qe)}
             rubricLabels={rubricLabels}
             expanded={open.has(qe.questionKey)}
             onToggle={() => toggle(qe.questionKey)}
@@ -388,6 +423,7 @@ function QuestionEvidenceRow({
   qe,
   answer,
   unavailable,
+  submitted,
   rubricLabels,
   expanded,
   onToggle,
@@ -395,6 +431,8 @@ function QuestionEvidenceRow({
   qe: AiInterviewQuestionEvidence;
   answer: AiInterviewEvidenceAnswer | null;
   unavailable: boolean;
+  /** The candidate sent an answer to this question (text or not). */
+  submitted: boolean;
   rubricLabels: ReadonlyMap<string, string>;
   expanded: boolean;
   onToggle: () => void;
@@ -416,7 +454,9 @@ function QuestionEvidenceRow({
         {unavailable ? (
           <Badge tone="neutral">Transcript unavailable</Badge>
         ) : (
-          <Badge tone={RELEVANCE_TONE[qe.relevance]}>{RELEVANCE_LABEL[qe.relevance]}</Badge>
+          <Badge tone={RELEVANCE_TONE[qe.relevance]}>
+            {relevanceLabel(qe.relevance, submitted)}
+          </Badge>
         )}
         {!unavailable
           ? qe.rubric.map((r) => (

@@ -670,7 +670,9 @@ export async function buildCandidateAssessmentSummary(
           status,
           restricted: false,
           summary: e.summary || null,
-          answeredCount: e.meta.answeredCount,
+          // Answers SUBMITTED, matching the evidence panel (AIA-FIX-1):
+          // meta.answeredCount only counts answers that held usable text.
+          answeredCount: e.questions.filter((q) => q.answerMode !== null).length,
           questionCount: e.meta.questionCount,
           coverage: [...cov.entries()].map(([rubricKey, c]) => ({
             rubricKey,

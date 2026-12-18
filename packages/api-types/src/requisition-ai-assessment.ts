@@ -9,13 +9,13 @@
  */
 
 import { z } from "zod";
-import { applicationStageSchema } from "./enums";
+import { applicationStageSchema, type ApplicationStage } from "./enums";
 import {
   AI_INTERVIEW_QUESTION_COUNT_MAX,
   aiInterviewQuestionSchema,
   type AiInterviewQuestion,
 } from "./ai-interview";
-import { bulkMoveSelectionSchema } from "./candidate-list";
+import { CLOSED_APPLICATION_STAGES, bulkMoveSelectionSchema } from "./candidate-list";
 
 export const AI_ASSESSMENT_CATEGORIES = ["technical", "communication", "aptitude"] as const;
 export const aiAssessmentCategorySchema = z.enum(AI_ASSESSMENT_CATEGORIES);
@@ -187,6 +187,21 @@ export const aiAssessmentSkipReasonSchema = z.enum([
   "error",
 ]);
 export type AiAssessmentSkipReason = z.infer<typeof aiAssessmentSkipReasonSchema>;
+
+/**
+ * Why a candidate at `stage` cannot be sent an AI assessment round that belongs
+ * to `belongsToStage` (tech_interview for most rounds, hr_round for an HR-template
+ * round): closed, or already beyond that stage. null = the stage allows it.
+ * The server's per-row skip and the portal's bulk bar share this rule.
+ */
+export function aiAssessmentStageBlock(
+  stage: ApplicationStage,
+  belongsToStage: ApplicationStage,
+): "closed" | "past_stage" | null {
+  if (CLOSED_APPLICATION_STAGES.has(stage)) return "closed";
+  const order = applicationStageSchema.options;
+  return order.indexOf(stage) > order.indexOf(belongsToStage) ? "past_stage" : null;
+}
 
 export const sendAiAssessmentsOutputSchema = z.object({
   requested: z.number().int(),

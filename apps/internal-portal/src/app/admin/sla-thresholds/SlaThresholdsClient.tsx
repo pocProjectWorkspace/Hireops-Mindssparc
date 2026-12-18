@@ -12,6 +12,7 @@ import { Card } from "@/components/ui";
 import { PageHeader } from "@/components/patterns";
 import { trpc, handleTRPCError } from "@/lib/trpc-client";
 import { PageContainer } from "@/components/nav/PageContainer";
+import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
 
 /**
  * Admin SLA thresholds editor (T4.1) — the per-stage SLA hours.
@@ -27,17 +28,6 @@ import { PageContainer } from "@/components/nav/PageContainer";
  * emails the worker sends. An unconfigured tenant resolves to the code defaults,
  * so it behaves exactly as before until you change something here.
  */
-
-// Display labels for the seven overridable stages (order = pipeline order).
-const STAGE_LABELS: Record<SlaNonTerminalStage, string> = {
-  application_received: "Application received",
-  ai_screening: "AI screening",
-  recruiter_review: "Recruiter review",
-  shortlisted: "Shortlisted",
-  tech_interview: "Panel interview",
-  hr_round: "HR round",
-  offer_drafted: "Offer drafted",
-};
 
 // The code defaults (mirrors SLA_THRESHOLDS_HOURS in @hireops/sla-thresholds).
 // Used ONLY as a display hint — the server's resolveSlaThresholds is the
@@ -69,6 +59,8 @@ export function SlaThresholdsClient({ initial }: { initial: GetSlaThresholdsOutp
   const utils = trpc.useUtils();
   const query = trpc.getSlaThresholds.useQuery({}, { initialData: initial });
   const resolved = query.data ?? initial;
+  // STAGE-FIX-1 — the tenant's stage wording (settings.labels), not a local map.
+  const stageLabel = useApplicationStageLabel();
 
   const [draft, setDraft] = useState<Record<SlaNonTerminalStage, string>>(() => toDraft(initial));
   const [notice, setNotice] = useState<string | null>(null);
@@ -160,7 +152,7 @@ export function SlaThresholdsClient({ initial }: { initial: GetSlaThresholdsOutp
               className="flex items-start justify-between gap-6 border-b border-neutral-100 pb-5 last:border-0 last:pb-0"
             >
               <div className="pt-1">
-                <div className="font-medium text-neutral-900">{STAGE_LABELS[stage]}</div>
+                <div className="font-medium text-neutral-900">{stageLabel(stage)}</div>
                 <code className="text-xs text-neutral-500">{stage}</code>
               </div>
               <div className="w-56">
@@ -172,7 +164,7 @@ export function SlaThresholdsClient({ initial }: { initial: GetSlaThresholdsOutp
                   step={1}
                   suffix="hours"
                   value={draft[stage] ?? ""}
-                  aria-label={`${STAGE_LABELS[stage]} SLA hours`}
+                  aria-label={`${stageLabel(stage)} SLA hours`}
                   onChange={(ev) => setDraft((d) => ({ ...d, [stage]: ev.currentTarget.value }))}
                   error={errors[stage]}
                   hint={errors[stage] ? undefined : `Default: ${DEFAULT_SLA_HOURS[stage]}h`}
