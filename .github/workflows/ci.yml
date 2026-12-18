@@ -16,20 +16,18 @@ name: ci
 # pushes still run the non-DB jobs (lint / typecheck / build / format)
 # because those don't touch the pooler.
 
+# SWITCHED OFF 18 Dec 2026 (user): nothing runs on push, on a pull request or on
+# a schedule during the Solenis PoC. To bring the checks back, restore:
+#   push:
+#     branches: ["**"]
+#   pull_request:
+#     branches: [main]
+#   schedule:                      # test-full, 23:30 IST on weekdays
+#     - cron: "0 18 * * 1-5"
+#
+# CAREFUL with a manual run: it includes test-full, which empties offers and
+# five outbox tables on staging.
 on:
-  push:
-    branches: ["**"]
-  pull_request:
-    branches: [main]
-  # test-full only. 18:00 UTC = 23:30 IST, so it finishes overnight and the
-  # staging reseed (it empties offers + 5 outbox tables) lands in the morning
-  # rather than mid-demo. Weekdays only — a cron on an unchanged repo is the
-  # same waste as the docs-only pushes this trigger change removes.
-  # PAUSED 11 Nov 2026 (user): no nightly full api:test during the Solenis PoC
-  # build — it burns runner time and wipes staging demo data. Re-enable by
-  # restoring:
-  #   schedule:
-  #     - cron: "0 18 * * 1-5"
   workflow_dispatch:
 
 # Reusable env block. The DB-touching jobs additionally pull secrets
