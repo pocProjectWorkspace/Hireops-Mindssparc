@@ -16,6 +16,10 @@ import {
   type AiInterviewQuestion,
 } from "./ai-interview";
 import { CLOSED_APPLICATION_STAGES, bulkMoveSelectionSchema } from "./candidate-list";
+import {
+  AI_ASSESSMENT_TIME_LIMIT_MAX_MINUTES,
+  AI_ASSESSMENT_TIME_LIMIT_MIN_MINUTES,
+} from "./ai-assessment-clock";
 
 export const AI_ASSESSMENT_CATEGORIES = ["technical", "communication", "aptitude"] as const;
 export const aiAssessmentCategorySchema = z.enum(AI_ASSESSMENT_CATEGORIES);
@@ -103,6 +107,8 @@ export const requisitionAiAssessmentSchema = z.object({
   /** Questions citing a criterion the round's scorecard no longer has. */
   staleQuestionKeys: z.array(z.string()),
   cutoff: aiAssessmentCutoffSchema,
+  /** AIA-TIMER-1 — minutes a candidate has once they start (default 30). */
+  timeLimitMinutes: z.number().int(),
   approvedByName: z.string().nullable(),
   approvedAt: z.string().nullable(),
   /** Concurrency token: pass it back when saving or approving. */
@@ -131,6 +137,15 @@ export const saveRequisitionAiQuestionsInputSchema = requisitionIdInput.extend({
 
 export const approveRequisitionAiQuestionsInputSchema = requisitionIdInput.extend({
   updatedAt: z.string().datetime(),
+});
+
+/** AIA-TIMER-1 — no concurrency token: the limit is not part of the approval. */
+export const setRequisitionAiTimeLimitInputSchema = requisitionIdInput.extend({
+  timeLimitMinutes: z
+    .number()
+    .int()
+    .min(AI_ASSESSMENT_TIME_LIMIT_MIN_MINUTES)
+    .max(AI_ASSESSMENT_TIME_LIMIT_MAX_MINUTES),
 });
 
 export const previewAiAssessmentCandidatesInputSchema = requisitionIdInput.extend({

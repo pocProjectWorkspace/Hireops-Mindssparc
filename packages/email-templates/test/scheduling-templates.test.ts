@@ -43,6 +43,7 @@ describe("scheduling templates", () => {
     );
     expect(r.html).toContain("https://portal.example/interviews/ai/token");
     expect(r.text).toContain("Mon 4 Aug 2026, 3:00 PM IST");
+    expect(r.text).toContain("30 minutes once you start");
     expect(r.text).toContain("asked by AI software");
     expect(r.text).toContain("Your answers are recorded");
     expect(r.subject).toBe("Your Online assessment for Plant Accountant");

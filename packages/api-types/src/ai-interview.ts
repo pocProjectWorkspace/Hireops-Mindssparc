@@ -300,6 +300,16 @@ export const aiInterviewSessionCardSchema = z.object({
    * distinguishable. Signals only — see `summariseIntegrity`.
    */
   integrity: aiInterviewIntegritySummarySchema.nullable(),
+  /** AIA-TIMER-1 — when the candidate began (after consent) and finished. */
+  startedAt: z.string().nullable(),
+  submittedAt: z.string().nullable(),
+  /** The limit frozen at send (0141); null = untimed. */
+  timeLimitMinutes: z.number().int().nullable(),
+  /**
+   * Set when the clock ran out (the deadline instant). A fact for the
+   * reviewer — never a score, never an input to the evidence report.
+   */
+  timedOutAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

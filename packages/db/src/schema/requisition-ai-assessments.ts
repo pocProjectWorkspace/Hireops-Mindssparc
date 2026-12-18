@@ -45,6 +45,13 @@ export const requisitionAiAssessments = pgTable(
     cutoffAiScore: integer("cutoff_ai_score"),
     cutoffMustHavePct: integer("cutoff_must_have_pct"),
 
+    /**
+     * Minutes a candidate has once they start (0141). Copied onto each
+     * session at send time, so a change only affects later sends. Editing it
+     * does not re-open question approval.
+     */
+    timeLimitMinutes: integer("time_limit_minutes").notNull().default(30),
+
     approvedByMembershipId: uuid("approved_by_membership_id"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
 
@@ -70,6 +77,10 @@ export const requisitionAiAssessments = pgTable(
       "requisition_ai_assessments_cutoff_check",
       sql`(${table.cutoffAiScore} IS NULL OR ${table.cutoffAiScore} BETWEEN 1 AND 100)
 		AND (${table.cutoffMustHavePct} IS NULL OR ${table.cutoffMustHavePct} BETWEEN 1 AND 100)`,
+    ),
+    check(
+      "requisition_ai_assessments_time_limit_check",
+      sql`${table.timeLimitMinutes} BETWEEN 5 AND 180`,
     ),
     check(
       "requisition_ai_assessments_approval_check",

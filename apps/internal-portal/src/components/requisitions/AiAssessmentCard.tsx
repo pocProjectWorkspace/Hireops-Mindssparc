@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   AI_ASSESSMENT_CATEGORIES,
   AI_ASSESSMENT_SEND_MAX,
+  AI_ASSESSMENT_TIME_LIMIT_OPTIONS,
   aiAssessmentMixTotal,
   type AiAssessmentCategory,
   type AiAssessmentCutoff,
@@ -73,6 +74,7 @@ export function AiAssessmentCard({ requisitionId }: { requisitionId: string }) {
             evidence report for each person, not a score.
           </p>
           <Questions setup={setup} />
+          {setup.status !== "none" ? <TimeLimit setup={setup} /> : null}
           {setup.status === "approved" && canSee(["candidates.triage"]) ? (
             <SendByCutoff setup={setup} />
           ) : null}
@@ -367,6 +369,54 @@ function Questions({ setup }: { setup: RequisitionAiAssessmentView }) {
       {error ? (
         <p className="mt-2 text-sm text-status-error-700" role="alert">
           {error.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * AIA-TIMER-1 — how long a candidate has once they start. Saved on change;
+ * it is not part of the approval, so no re-approval is needed, and each
+ * assessment keeps the limit it was sent with.
+ */
+function TimeLimit({ setup }: { setup: RequisitionAiAssessmentView }) {
+  const utils = trpc.useUtils();
+  const { requisitionId, timeLimitMinutes } = setup;
+  const save = trpc.setRequisitionAiTimeLimit.useMutation({
+    onSuccess: (next) => utils.getRequisitionAiAssessment.setData({ requisitionId }, next),
+  });
+  const options: number[] = AI_ASSESSMENT_TIME_LIMIT_OPTIONS.some((m) => m === timeLimitMinutes)
+    ? [...AI_ASSESSMENT_TIME_LIMIT_OPTIONS]
+    : [...AI_ASSESSMENT_TIME_LIMIT_OPTIONS, timeLimitMinutes].sort((a, b) => a - b);
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+      <span className="text-neutral-900">
+        Time limit: <span className="font-medium">{timeLimitMinutes} minutes</span>
+      </span>
+      <label className="text-xs text-neutral-600">
+        <span className="sr-only">Change the time limit</span>
+        <select
+          value={timeLimitMinutes}
+          disabled={save.isPending}
+          onChange={(e) => save.mutate({ requisitionId, timeLimitMinutes: Number(e.target.value) })}
+          className={fieldCls}
+        >
+          {options.map((m) => (
+            <option key={m} value={m}>
+              {m} minutes
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="text-xs text-neutral-500">
+        {save.isPending
+          ? "Saving…"
+          : "Counts from when the candidate starts. Applies to assessments sent from now on."}
+      </span>
+      {save.error ? (
+        <p className="w-full text-sm text-status-error-700" role="alert">
+          {save.error.message}
         </p>
       ) : null}
     </div>

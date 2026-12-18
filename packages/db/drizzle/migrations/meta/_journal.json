@@ -925,6 +925,13 @@
       "when": 1790121600000,
       "tag": "0140_requisition_sourcing_briefs",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1790208000000,
+      "tag": "0141_ai_assessment_time_limit",
+      "breakpoints": true
     }
   ]
 }

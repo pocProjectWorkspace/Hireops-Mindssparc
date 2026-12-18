@@ -131,6 +131,7 @@ import { sql as poolSql } from "@hireops/db";
 import { hashToken, signLink } from "@hireops/notifications";
 import {
   AI_INTERVIEW_INTEGRITY_AWAY_MS_MAX,
+  aiAssessmentClock,
   coerceAiInterviewQuestions,
   isAiInterviewIntegrityEventType,
   resolveBrandingSettings,
@@ -379,6 +380,9 @@ export interface AiInterviewSessionRow {
   started_at: Date | string | null;
   submitted_at: Date | string | null;
   expires_at: Date | string | null;
+  /** AIA-TIMER-1 (0141): frozen limit (null = untimed) + the run-out marker. */
+  time_limit_minutes: number | null;
+  timed_out_at: Date | string | null;
   interview_status: string;
   interview_mode: string;
   round_name: string;
@@ -416,6 +420,8 @@ export async function loadSessionByTokenHash(
       s.started_at,
       s.submitted_at,
       s.expires_at,
+      s.time_limit_minutes,
+      s.timed_out_at,
       iv.status           AS interview_status,
       iv.mode             AS interview_mode,
       iv.round_name,
@@ -492,6 +498,110 @@ export async function expireIfLapsed(
       AND expires_at <= now()
   `;
   return { ...row, status: "expired" };
+}
+
+/* ─────────────────────── the assessment time limit ─────────────────────── */
+
+/**
+ * AIA-TIMER-1 — has a timed session run past its deadline AND the grace?
+ * Untimed (time_limit_minutes NULL) and not-yet-started sessions never have.
+ */
+function timeLimitPassed(row: AiInterviewSessionRow): boolean {
+  return aiAssessmentClock({
+    startedAt: toDate(row.started_at),
+    timeLimitMinutes: row.time_limit_minutes,
+    now: new Date(),
+  }).pastGrace;
+}
+
+/**
+ * THE TIMEOUT FINALISE. Lazy, on access — the same pattern, and the same
+ * reasons, as `expireIfLapsed` (module header): it runs on every candidate
+ * read and write and on the recruiter's session read, so a candidate who
+ * closed the tab ends up submitted the next time anyone looks.
+ *
+ * A timed session past deadline + grace has `timed_out_at` stamped (to the
+ * DEADLINE, the moment time ran out, not the moment this ran) and is then
+ * finalised exactly as a submit would — `submitted`, transcript + evidence
+ * enqueued — on whatever was answered. NOT `expired`: what the candidate
+ * answered in time is evidence and the report must still run on it.
+ *
+ * Zero answers: the existing submit refuses an empty round ("Answer at least
+ * one question"), so none is forced through here either. With no evidence to
+ * report on, the session is closed as `expired` with `timed_out_at` set.
+ *
+ * When the 7-day link expiry falls BEFORE the deadline, the expiry came first
+ * and this leaves the row for `expireIfLapsed`, unchanged.
+ */
+export async function finaliseIfTimedOut(
+  sql: PgSqlClient,
+  row: AiInterviewSessionRow,
+): Promise<AiInterviewSessionRow> {
+  if (row.status !== "in_progress") return row;
+  const clock = aiAssessmentClock({
+    startedAt: toDate(row.started_at),
+    timeLimitMinutes: row.time_limit_minutes,
+    now: new Date(),
+  });
+  if (!clock.pastGrace || !clock.deadline) return row;
+  const expiresAt = toDate(row.expires_at);
+  if (expiresAt && expiresAt.getTime() < clock.deadline.getTime()) return row;
+
+  const timedOutAt = toIso(row.timed_out_at) ?? clock.deadline.toISOString();
+  if (!row.timed_out_at) {
+    await sql`
+      UPDATE public.ai_interview_sessions
+      SET timed_out_at = ${timedOutAt}, updated_at = now()
+      WHERE tenant_id = ${row.tenant_id}
+        AND id = ${row.session_id}
+        AND status = 'in_progress'
+        AND timed_out_at IS NULL
+    `;
+  }
+  const marked: AiInterviewSessionRow = { ...row, timed_out_at: timedOutAt };
+  if (coerceTurnState(row.turn_state).answers.length === 0) {
+    // Nothing was answered in time: there is no evidence to report on, so the
+    // round is closed as `expired` now rather than sitting `in_progress` until
+    // the link's own expiry. `timed_out_at` tells the reviewer why.
+    await sql`
+      UPDATE public.ai_interview_sessions
+      SET status = 'expired', updated_at = now()
+      WHERE tenant_id = ${row.tenant_id}
+        AND id = ${row.session_id}
+        AND status = 'in_progress'
+    `;
+    return { ...marked, status: "expired" };
+  }
+
+  // Idempotent (guarded status move, 23505-absorbed outbox, ON CONFLICT
+  // evidence), so two reads racing here both land safely.
+  await finishRound(sql, marked, {}, timedOutAt);
+  return reloadSession(sql, marked);
+}
+
+/**
+ * The recruiter-read half of the lazy finalise: called before the
+ * recruiter's session read so an abandoned timed round shows as submitted
+ * without the candidate coming back. Cheap when there is nothing to do (one
+ * indexed select that matches only a running, timed, un-finalised session).
+ */
+export async function finaliseTimedOutForInterview(
+  sql: PgSqlClient,
+  tenantId: string,
+  interviewId: string,
+): Promise<void> {
+  const [s] = await sql<{ link_token_hash: string | null }[]>`
+    SELECT link_token_hash FROM public.ai_interview_sessions
+    WHERE tenant_id = ${tenantId}
+      AND interview_id = ${interviewId}
+      AND status = 'in_progress'
+      AND time_limit_minutes IS NOT NULL
+      AND timed_out_at IS NULL
+    LIMIT 1
+  `;
+  if (!s?.link_token_hash) return;
+  const row = await loadSessionByTokenHash(sql, s.link_token_hash);
+  if (row && row.tenant_id === tenantId) await finaliseIfTimedOut(sql, row);
 }
 
 /* ─────────────────────────── the question walk ──────────────────────────── */
@@ -751,6 +861,16 @@ export interface CandidateSessionView {
   startedAt: string | null;
   submittedAt: string | null;
   expiresAt: string | null;
+  /**
+   * AIA-TIMER-1 — the assessment clock, server-authoritative. `deadline` is
+   * startedAt + timeLimitMinutes (null when untimed or not started);
+   * `serverNow` lets the page count down without trusting the device clock.
+   */
+  timeLimitMinutes: number | null;
+  deadline: string | null;
+  serverNow: string;
+  /** Set when the clock ran out; the round was finalised with what was answered. */
+  timedOutAt: string | null;
   /** Capture rules, served with the round so N4.3b cannot guess them. */
   answerTextMax: number;
   maxUploadBytes: number;
@@ -774,6 +894,12 @@ export function toCandidateView(row: AiInterviewSessionRow, consent: EffectiveRe
   const idx = row.status === "in_progress" ? currentQuestionIndex(questions, turnState) : null;
   const current = idx === null ? null : (questions[idx] ?? null);
   const branding = resolveBrandingSettings(row.company_branding);
+  const now = new Date();
+  const clock = aiAssessmentClock({
+    startedAt: toDate(row.started_at),
+    timeLimitMinutes: row.time_limit_minutes,
+    now,
+  });
 
   const view: CandidateSessionView = {
     sessionId: row.session_id,
@@ -794,6 +920,10 @@ export function toCandidateView(row: AiInterviewSessionRow, consent: EffectiveRe
     startedAt: toIso(row.started_at),
     submittedAt: toIso(row.submitted_at),
     expiresAt: toIso(row.expires_at),
+    timeLimitMinutes: row.time_limit_minutes,
+    deadline: clock.deadline ? clock.deadline.toISOString() : null,
+    serverNow: now.toISOString(),
+    timedOutAt: toIso(row.timed_out_at),
     answerTextMax: AI_INTERVIEW_ANSWER_TEXT_MAX,
     maxUploadBytes: maxMediaBytes(),
     allowedContentTypes: [...ALLOWED_AUDIO_TYPES],
@@ -824,7 +954,8 @@ export type CandidateRefusal =
   | "media_missing"
   | "media_shrank"
   | "content_type_changed"
-  | "invalid_integrity_events";
+  | "invalid_integrity_events"
+  | "time_up";
 
 /** A refusal, on its own, so the guards below can return it without a value. */
 export interface CandidateRefusalResult {
@@ -856,6 +987,17 @@ function assertActionable(row: AiInterviewSessionRow): CandidateRefusalResult | 
     return refuse(
       "cancelled",
       "This interview has been cancelled. Your recruiter will be in touch.",
+    );
+  }
+  // AIA-TIMER-1 — past the deadline plus the grace nothing more is accepted.
+  // `finaliseIfTimedOut` normally got here first (it runs on every read and
+  // write), so this is the refusal the candidate's late request receives.
+  if (row.timed_out_at || (row.status === "in_progress" && timeLimitPassed(row))) {
+    return refuse(
+      "time_up",
+      row.status === "submitted"
+        ? "Time is up for this assessment. The answers you gave in time were submitted."
+        : "Time is up for this assessment, so no more answers can be accepted.",
     );
   }
   if (row.status === "expired") {
@@ -1440,12 +1582,37 @@ export async function submitSession(
     return refuse("not_started", "This interview has not been started.");
   }
 
-  const questions = coerceAiInterviewQuestions(row.questions);
   const turnState = coerceTurnState(row.turn_state);
   if (turnState.answers.length === 0) {
     return refuse("invalid_answer", "Answer at least one question before submitting.");
   }
 
+  // AIA-TIMER-1 — a submit inside the grace (the page's auto-submit at zero)
+  // is accepted, and still marked as having run out of time.
+  const clock = aiAssessmentClock({
+    startedAt: toDate(row.started_at),
+    timeLimitMinutes: row.time_limit_minutes,
+    now: new Date(),
+  });
+  const timedOutAt = clock.pastDeadline && clock.deadline ? clock.deadline.toISOString() : null;
+  return { ok: true, value: await finishRound(sql, row, input, timedOutAt) };
+}
+
+/**
+ * The submit itself, without the candidate-facing guards — shared by
+ * `submitSession` and the timeout finalise (AIA-TIMER-1), which must close a
+ * round the guards would now refuse as `time_up`. Callers have checked the
+ * session is `in_progress` and has at least one answer.
+ */
+async function finishRound(
+  sql: PgSqlClient,
+  row: AiInterviewSessionRow,
+  input: SubmitSessionInput,
+  /** AIA-TIMER-1 — the deadline, when the round ran out of time; else null. */
+  timedOutAt: string | null,
+): Promise<SubmitSessionResult> {
+  const questions = coerceAiInterviewQuestions(row.questions);
+  const turnState = coerceTurnState(row.turn_state);
   const hasVoice = turnState.answers.some((a) => a.mode === "voice");
 
   // Guarded on 'in_progress' so a concurrent second submit does not re-stamp
@@ -1456,7 +1623,8 @@ export async function submitSession(
   // running it twice safe.
   await sql`
     UPDATE public.ai_interview_sessions
-    SET status = 'submitted', submitted_at = now(), updated_at = now()
+    SET status = 'submitted', submitted_at = now(), updated_at = now(),
+        timed_out_at = COALESCE(timed_out_at, ${timedOutAt}::timestamptz)
     WHERE tenant_id = ${row.tenant_id} AND id = ${row.session_id} AND status = 'in_progress'
   `;
 
@@ -1514,13 +1682,10 @@ export async function submitSession(
   const after = await reloadSession(sql, row);
   const consent = await resolveRecordingConsent(sql, row.tenant_id, row.interview_id);
   return {
-    ok: true,
-    value: {
-      view: toCandidateView(after, consent),
-      recordingId,
-      enqueued,
-      answeredCount: turnState.answers.length,
-      questionCount: questions.length,
-    },
+    view: toCandidateView(after, consent),
+    recordingId,
+    enqueued,
+    answeredCount: turnState.answers.length,
+    questionCount: questions.length,
   };
 }
