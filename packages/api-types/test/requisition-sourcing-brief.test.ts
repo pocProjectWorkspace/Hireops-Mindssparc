@@ -4,10 +4,14 @@ import {
   buildNaukriSearch,
   coerceSourcingSpec,
   findProtectedTerms,
+  PARTNER_SOURCING_BRIEF_UNAVAILABLE,
+  partnerGetSourcingBriefInputSchema,
+  partnerGetSourcingBriefOutputSchema,
   quoteSearchTerm,
   requisitionSourcingBriefSchema,
   saveRequisitionSourcingBriefInputSchema,
   sourcingSpecSchema,
+  toPartnerSourcingBrief,
   type SourcingSpec,
 } from "../src/requisition-sourcing-brief";
 
@@ -277,5 +281,64 @@ describe("procedure schemas", () => {
         model: null,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("partner view (SRC-A2)", () => {
+  const UPDATED = "2026-12-18T04:00:00.000Z";
+
+  it("carries only the derived searches and the nice-to-haves", () => {
+    const view = toPartnerSourcingBrief(apAnalyst, UPDATED);
+    expect(view).toEqual({
+      available: true,
+      naukri: buildNaukriSearch(apAnalyst),
+      linkedin: buildLinkedInSearch(apAnalyst),
+      niceToHaveSkills: ["Ariba", "Excel"],
+      updatedAt: UPDATED,
+    });
+    expect(Object.keys(view).sort()).toEqual(
+      ["available", "linkedin", "naukri", "niceToHaveSkills", "updatedAt"].sort(),
+    );
+    expect(partnerGetSourcingBriefOutputSchema.safeParse(view).success).toBe(true);
+  });
+
+  it("is unavailable when the stored spec no longer parses", () => {
+    expect(toPartnerSourcingBrief({ titles: [] }, UPDATED)).toEqual(
+      PARTNER_SOURCING_BRIEF_UNAVAILABLE,
+    );
+    expect(toPartnerSourcingBrief(null, null)).toEqual(PARTNER_SOURCING_BRIEF_UNAVAILABLE);
+  });
+
+  it("the unavailable shape is a valid output", () => {
+    expect(
+      partnerGetSourcingBriefOutputSchema.safeParse(PARTNER_SOURCING_BRIEF_UNAVAILABLE).success,
+    ).toBe(true);
+  });
+
+  it("refuses staff-side fields in the output", () => {
+    const view = toPartnerSourcingBrief(apAnalyst, UPDATED);
+    for (const extra of [
+      { model: "claude" },
+      { promptVersion: "v1" },
+      { editedByMembershipId: REQ },
+      { spec: apAnalyst },
+    ]) {
+      expect(partnerGetSourcingBriefOutputSchema.safeParse({ ...view, ...extra }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it("does not hand back the caller's array", () => {
+    const view = toPartnerSourcingBrief(apAnalyst, UPDATED);
+    view.niceToHaveSkills.push("mutated");
+    expect(apAnalyst.niceToHaveSkills).toEqual(["Ariba", "Excel"]);
+  });
+
+  it("input needs a uuid", () => {
+    expect(partnerGetSourcingBriefInputSchema.safeParse({ requisitionId: REQ }).success).toBe(true);
+    expect(partnerGetSourcingBriefInputSchema.safeParse({ requisitionId: "x" }).success).toBe(
+      false,
+    );
   });
 });

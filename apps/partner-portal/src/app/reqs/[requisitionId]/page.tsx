@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
 import { TRPCError } from "@trpc/server";
-import type { PartnerGetRequisitionDetailOutput } from "@hireops/api-types";
+import type {
+  PartnerGetRequisitionDetailOutput,
+  PartnerGetSourcingBriefOutput,
+} from "@hireops/api-types";
 import { requireAuth } from "@/lib/auth";
 import { createPartnerServerTRPCCaller } from "@/lib/trpc-server";
 import { PartnerShell } from "@/components/PartnerShell";
 import { NotAPartner } from "@/components/dashboard/NotAPartner";
 import { fmtCompBand, fmtDate, humanise, reqStatusTone } from "@/components/reqs/req-format";
+import { SourcingSearchSection } from "@/components/reqs/SourcingSearchSection";
 import { Badge, Card, EmptyState } from "@/components/ui";
 
 // Session-dependent reads — never prerender.
@@ -81,6 +85,15 @@ export default async function RequisitionDetailPage({
   }
 
   const submitHref = `/submit?req=${req.requisitionId}`;
+
+  // The sourcing brief (SRC-A2) is an extra, not the page: if it can't be
+  // read, log it and show the requisition without the search section.
+  let brief: PartnerGetSourcingBriefOutput | null = null;
+  try {
+    brief = await caller.partnerGetSourcingBrief({ requisitionId: req.requisitionId });
+  } catch (err) {
+    console.error("[reqs/detail] partnerGetSourcingBrief failed", err);
+  }
 
   return (
     <PartnerShell {...shellProps}>
@@ -206,6 +219,9 @@ export default async function RequisitionDetailPage({
             </Card>
           )}
         </section>
+
+        {/* The search to run in the partner's own Naukri / LinkedIn Recruiter seat */}
+        {brief?.available ? <SourcingSearchSection brief={brief} /> : null}
 
         {/* The point of the page */}
         <Card className="flex flex-wrap items-center justify-between gap-3">

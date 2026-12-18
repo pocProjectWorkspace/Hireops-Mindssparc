@@ -71,6 +71,7 @@ import {
   approvalMatrices,
   partnerAssignments,
   partnerOrgs,
+  requisitionSourcingBriefs,
   candidateOwnershipClaims,
   tenantUserMemberships,
   users,
@@ -355,6 +356,10 @@ import {
   generateRequisitionSourcingBriefInputSchema,
   getRequisitionSourcingBriefInputSchema,
   requisitionSourcingBriefSchema,
+  partnerGetSourcingBriefInputSchema,
+  partnerGetSourcingBriefOutputSchema,
+  PARTNER_SOURCING_BRIEF_UNAVAILABLE,
+  toPartnerSourcingBrief,
   saveRequisitionSourcingBriefInputSchema,
   sendAiAssessmentsInputSchema,
   sendAiAssessmentsOutputSchema,
@@ -1482,7 +1487,7 @@ import { schedulingProcedures } from "./scheduling-procedures";
 import { rolesProcedures } from "./roles-procedures";
 import { platformProcedures } from "./platform-procedures";
 import { provisioningProcedures } from "./provisioning-procedures";
-import { requireModule } from "../lib/platform/tenant-access";
+import { isModuleEnabled, requireModule } from "../lib/platform/tenant-access";
 import { orgArchitectureProcedures } from "./org-architecture-procedures";
 import { applicabilityProcedures } from "./applicability-procedures";
 import {
@@ -19420,6 +19425,97 @@ export const appRouter = router({
         knockouts,
         yourSubmissionCount: countRow?.n ?? 0,
       };
+    }),
+
+  /**
+   * partnerGetSourcingBrief — the requisition's sourcing brief, read-only, for
+   * a partner recruiter (SRC-A2): the Naukri Resdex and LinkedIn Recruiter
+   * searches derived from the spec, plus the nice-to-have skills. The partner
+   * runs them under their OWN board seat and submits what they find through
+   * partnerSubmitCandidate; HireOps signs in to neither site.
+   *
+   * Authorization is IDENTICAL to partnerGetRequisitionDetail: the same
+   * partner_assignments ⋈ requisitions ⋈ positions ⋈ jd_versions query with
+   * the same (tenant, this org, this req, status='active') predicate, and the
+   * same FORBIDDEN `requisition_not_assigned` when it finds nothing, so a
+   * partner can't use this procedure to probe which reqs exist.
+   *
+   * The `sourcing` module being off is not an error here: the page simply
+   * omits the section. Only the derived searches leave; the model, prompt
+   * version, editor and raw spec stay staff-side (the output schema is strict).
+   */
+  partnerGetSourcingBrief: partnerProcedure
+    .input(partnerGetSourcingBriefInputSchema)
+    .output(partnerGetSourcingBriefOutputSchema)
+    .query(async ({ ctx, input }) => {
+      const db = ctx.db;
+      if (!db) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "partner ctx.db missing" });
+      }
+      const { tenantId, partnerOrgId } = ctx.partner;
+
+      // Same joins + predicate as partnerGetRequisitionDetail, on purpose.
+      const [assigned] = await db
+        .select({ requisitionId: requisitions.id })
+        .from(partnerAssignments)
+        .innerJoin(
+          requisitions,
+          and(
+            eq(requisitions.tenantId, partnerAssignments.tenantId),
+            eq(requisitions.id, partnerAssignments.requisitionId),
+          ),
+        )
+        .innerJoin(
+          positions,
+          and(
+            eq(positions.tenantId, requisitions.tenantId),
+            eq(positions.id, requisitions.positionId),
+          ),
+        )
+        .innerJoin(
+          jdVersions,
+          and(
+            eq(jdVersions.tenantId, requisitions.tenantId),
+            eq(jdVersions.id, requisitions.jdVersionId),
+          ),
+        )
+        .where(
+          and(
+            eq(partnerAssignments.tenantId, tenantId),
+            eq(partnerAssignments.partnerOrgId, partnerOrgId),
+            eq(partnerAssignments.requisitionId, input.requisitionId),
+            eq(partnerAssignments.status, "active"),
+          ),
+        )
+        .limit(1);
+      if (!assigned) {
+        // Indistinguishable from "no such requisition" — on purpose.
+        throw new TRPCError({ code: "FORBIDDEN", message: "requisition_not_assigned" });
+      }
+
+      if (!(await isModuleEnabled(ctx.sql, tenantId, "sourcing"))) {
+        return { ...PARTNER_SOURCING_BRIEF_UNAVAILABLE };
+      }
+
+      // ctx.db is the tenant-bound transaction partnerProcedure opened (role
+      // `authenticated`, current_tenant_id() = this tenant), so the brief's
+      // tenant_isolation policy applies; the explicit tenant_id is belt and
+      // braces, as in the rest of the partner block.
+      const [brief] = await db
+        .select({
+          spec: requisitionSourcingBriefs.spec,
+          updatedAt: requisitionSourcingBriefs.updatedAt,
+        })
+        .from(requisitionSourcingBriefs)
+        .where(
+          and(
+            eq(requisitionSourcingBriefs.tenantId, tenantId),
+            eq(requisitionSourcingBriefs.requisitionId, assigned.requisitionId),
+          ),
+        )
+        .limit(1);
+      if (!brief) return { ...PARTNER_SOURCING_BRIEF_UNAVAILABLE };
+      return toPartnerSourcingBrief(brief.spec, brief.updatedAt.toISOString());
     }),
 
   /**

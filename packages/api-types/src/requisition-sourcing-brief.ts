@@ -322,3 +322,57 @@ export const saveRequisitionSourcingBriefInputSchema = requisitionIdInput.extend
 export type SaveRequisitionSourcingBriefInput = z.infer<
   typeof saveRequisitionSourcingBriefInputSchema
 >;
+
+/* ───────────────────────────── partner portal (SRC-A2) ───────────────────────────── */
+
+/**
+ * The brief as a partner recruiter sees it: read-only, the two derived
+ * searches and the nice-to-have skills, nothing else. The partner runs the
+ * search in their OWN Naukri / LinkedIn Recruiter account and submits what
+ * they find through the normal Submit flow.
+ *
+ * `.strict()` so the output validator refuses anything staff-side leaking
+ * through (the model, prompt version, who edited it, the raw spec).
+ */
+export const partnerGetSourcingBriefInputSchema = requisitionIdInput;
+export type PartnerGetSourcingBriefInput = z.infer<typeof partnerGetSourcingBriefInputSchema>;
+
+export const partnerGetSourcingBriefOutputSchema = z
+  .object({
+    /** True only when the tenant has the `sourcing` module AND a brief that parses exists. */
+    available: z.boolean(),
+    naukri: naukriSearchSchema.nullable(),
+    linkedin: linkedInSearchSchema.nullable(),
+    niceToHaveSkills: z.array(z.string()),
+    updatedAt: z.string().nullable(),
+  })
+  .strict();
+export type PartnerGetSourcingBriefOutput = z.infer<typeof partnerGetSourcingBriefOutputSchema>;
+
+/** What the partner sees when there is nothing to show (module off or no brief). */
+export const PARTNER_SOURCING_BRIEF_UNAVAILABLE: PartnerGetSourcingBriefOutput = {
+  available: false,
+  naukri: null,
+  linkedin: null,
+  niceToHaveSkills: [],
+  updatedAt: null,
+};
+
+/**
+ * Stored spec → the partner view. Pure so the "nothing staff-side leaks"
+ * rule is unit-tested: only the derived searches and the nice-to-haves leave.
+ */
+export function toPartnerSourcingBrief(
+  storedSpec: unknown,
+  updatedAt: string | null,
+): PartnerGetSourcingBriefOutput {
+  const spec = coerceSourcingSpec(storedSpec);
+  if (!spec) return { ...PARTNER_SOURCING_BRIEF_UNAVAILABLE };
+  return {
+    available: true,
+    naukri: buildNaukriSearch(spec),
+    linkedin: buildLinkedInSearch(spec),
+    niceToHaveSkills: [...spec.niceToHaveSkills],
+    updatedAt,
+  };
+}
