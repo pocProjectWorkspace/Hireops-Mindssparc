@@ -88,6 +88,7 @@ export const PLATFORM_MODULE_KEYS = [
   "ask_data",
   "report_insights",
   "workday_handoff",
+  "sourcing",
 ] as const;
 export type PlatformModuleKey = (typeof PLATFORM_MODULE_KEYS)[number];
 export const platformModuleKeySchema = z.enum(PLATFORM_MODULE_KEYS);
@@ -107,6 +108,7 @@ export const PLATFORM_MODULE_LABELS: Record<PlatformModuleKey, string> = {
   ask_data: "Ask your data",
   report_insights: "Report insights (AI)",
   workday_handoff: "Workday handoff",
+  sourcing: "Candidate sourcing",
 };
 
 export function isPlatformModuleKey(key: string): key is PlatformModuleKey {

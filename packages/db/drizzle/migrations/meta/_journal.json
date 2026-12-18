@@ -918,6 +918,13 @@
       "when": 1790035200000,
       "tag": "0139_requisition_ai_assessments",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1790121600000,
+      "tag": "0140_requisition_sourcing_briefs",
+      "breakpoints": true
     }
   ]
 }
