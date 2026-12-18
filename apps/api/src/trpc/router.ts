@@ -352,6 +352,10 @@ import {
   previewAiAssessmentCandidatesOutputSchema,
   requisitionAiAssessmentSchema,
   saveRequisitionAiQuestionsInputSchema,
+  generateRequisitionSourcingBriefInputSchema,
+  getRequisitionSourcingBriefInputSchema,
+  requisitionSourcingBriefSchema,
+  saveRequisitionSourcingBriefInputSchema,
   sendAiAssessmentsInputSchema,
   sendAiAssessmentsOutputSchema,
   type AiAssessmentScreening,
@@ -1309,6 +1313,11 @@ import {
   issueAttachedSession,
   saveRequisitionQuestions,
 } from "../lib/requisition-ai-assessment";
+import {
+  generateSourcingBrief,
+  getSourcingBrief,
+  saveSourcingBrief,
+} from "../lib/requisition-sourcing-brief";
 import {
   getEvidence as getAiInterviewEvidenceLib,
   regenerateEvidence as regenerateAiInterviewEvidenceLib,
@@ -9135,6 +9144,62 @@ export const appRouter = router({
           sent: results.filter((r) => r.status === "sent").length,
           results,
         };
+      });
+    }),
+
+  /* ───────── Sourcing brief per requisition (SRC-A1) ───────── */
+  // The recruiter runs the search under their own Naukri / LinkedIn seat;
+  // nothing here signs in to a board or contacts anyone.
+
+  getRequisitionSourcingBrief: protectedProcedure
+    .input(getRequisitionSourcingBriefInputSchema)
+    .output(requisitionSourcingBriefSchema)
+    .query(async ({ ctx, input }) => {
+      await requireModule(ctx, "sourcing");
+      requireCapability(ctx, "candidates.triage", "You don't have access to sourcing.");
+      if (!ctx.tenantId) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+      }
+      return getSourcingBrief(ctx.sql, {
+        tenantId: ctx.tenantId,
+        requisitionId: input.requisitionId,
+      });
+    }),
+
+  generateRequisitionSourcingBrief: protectedProcedure
+    .input(generateRequisitionSourcingBriefInputSchema)
+    .output(requisitionSourcingBriefSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "sourcing");
+      requireCapability(ctx, "candidates.triage", "Only recruiters and admins can draft a search.");
+      return withAudit("generate_requisition_sourcing_brief", ctx, input, async () => {
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        return generateSourcingBrief(ctx.sql, {
+          tenantId: ctx.tenantId,
+          requisitionId: input.requisitionId,
+          actorMembershipId: await resolveActorMembership(requireDb(ctx), ctx),
+          requestId: ctx.requestId,
+        });
+      });
+    }),
+
+  saveRequisitionSourcingBrief: protectedProcedure
+    .input(saveRequisitionSourcingBriefInputSchema)
+    .output(requisitionSourcingBriefSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "sourcing");
+      requireCapability(ctx, "candidates.triage", "Only recruiters and admins can edit a search.");
+      return withAudit("save_requisition_sourcing_brief", ctx, input, async () => {
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        return saveSourcingBrief(ctx.sql, {
+          tenantId: ctx.tenantId,
+          ...input,
+          editedByMembershipId: await resolveActorMembership(requireDb(ctx), ctx),
+        });
       });
     }),
 

@@ -88,7 +88,8 @@ function featureDefault(): AiFeatureSettings {
  * RO-01, iris_assistant in IRIS — one key governs BOTH Iris AI calls
  * (iris_intent + iris_message_draft), interview_notes in the notetaker
  * phase (N1), ai_interview_questions in N4.2, ai_interview_evidence in N4.4 /
- * AI-INT-2, ask_data in ASK-DATA, report_insights in PC-20). */
+ * AI-INT-2, ask_data in ASK-DATA, report_insights in PC-20, sourcing_spec in
+ * SRC-A1). */
 export const AI_FEATURE_KEYS = [
   "ai_scoring",
   "jd_generation",
@@ -108,6 +109,7 @@ export const AI_FEATURE_KEYS = [
   "engagement_reply_signals",
   "welcome_guide",
   "report_insights",
+  "sourcing_spec",
 ] as const;
 export type AiFeatureKey = (typeof AI_FEATURE_KEYS)[number];
 
@@ -224,6 +226,12 @@ export const AI_FEATURE_META: Record<
     description:
       "Writes 2–4 short plain-English sentences at the top of each report section, explaining what the figures show. The AI sees ONLY the handful of figures the report already calculated (counts, medians, rates and their changes) — never individual records, candidates or people's names — and every number in a sentence is checked against those figures: a sentence carrying any number that is not one of them is dropped before it is shown. Results are cached for 15 minutes per report and filter set. Disabling hides the written insights; the reports and their numbers are unaffected.",
   },
+  sourcing_spec: {
+    label: "Sourcing search drafts",
+    usageFeatures: ["sourcing_spec"],
+    description:
+      "On a requisition's Source candidates card, drafts a search spec from the role title, the JD text and skills, and the location: other titles for the role, must-have skills with the other names they go by, experience, locations and companies to target or skip. HireOps turns the spec into search strings a recruiter pastes into their own Naukri Resdex or LinkedIn Recruiter account; it never signs in to either site and never contacts anyone. It is told never to use a term about age, gender, marital status, religion, caste, nationality, disability or pregnancy, and a spec containing one is refused rather than saved. Runs only on an explicit 'Draft a search with AI' click. Disabling makes that button refuse with a clear message; recruiters can still write the search themselves, and saved searches are untouched.",
+  },
 };
 
 /** CFG-LITE / BUG-11 — platform default score cut-offs (inclusive floors). */
@@ -273,6 +281,7 @@ export const aiSettingsSchema = z.object({
   engagement_reply_signals: aiFeatureSettingsSchema.default(featureDefault),
   welcome_guide: aiFeatureSettingsSchema.default(featureDefault),
   report_insights: aiFeatureSettingsSchema.default(featureDefault),
+  sourcing_spec: aiFeatureSettingsSchema.default(featureDefault),
   /**
    * Global deterministic PII redaction. When on, candidate-derived prompt
    * text going into scoring + agent-draft calls has emails / phone numbers /

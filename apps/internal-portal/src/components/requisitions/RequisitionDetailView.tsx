@@ -18,6 +18,7 @@ import { PublishPanel } from "./PublishPanel";
 import { ScreeningRulesEditor } from "./ScreeningRulesEditor";
 import { CvsReceivedPanel } from "./CvsReceivedPanel";
 import { AiAssessmentCard } from "./AiAssessmentCard";
+import { SourcingBriefCard } from "./SourcingBriefCard";
 
 /**
  * REQ-02 — requisition detail view. Renders the requisition summary, JD,
@@ -380,6 +381,10 @@ export function RequisitionDetailView({
       <CvsReceivedPanel requisitionId={requisitionId} />
       {canManageInterviews && !["cancelled", "closed", "filled"].includes(r.status) ? (
         <AiAssessmentCard requisitionId={requisitionId} />
+      ) : null}
+      {/* SRC-A1 — the search a recruiter runs on their own Naukri / LinkedIn seat. */}
+      {!["cancelled", "closed", "filled"].includes(r.status) ? (
+        <SourcingBriefCard requisitionId={requisitionId} />
       ) : null}
 
       {/* JD */}
