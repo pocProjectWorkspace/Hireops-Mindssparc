@@ -210,6 +210,11 @@ describe("aiInterviewPolicy", () => {
       questionCountMin: 5,
       questionCountMax: 10,
       language: "en",
+      mixTechnical: 3,
+      mixCommunication: 1,
+      mixAptitude: 2,
+      cutoffAiScore: 70,
+      cutoffMustHavePct: 0,
     });
     for (const g of GARBAGE)
       expect(resolveAiInterviewPolicy(g)).toEqual(defaultAiInterviewPolicy());
@@ -233,6 +238,27 @@ describe("aiInterviewPolicy", () => {
         questionCountMax: 6,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("aiInterviewPolicy — requisition assessment defaults", () => {
+  it("keeps a valid mix and replaces one outside 5–10 questions as a whole", () => {
+    expect(
+      resolveAiInterviewPolicy({ mixTechnical: 4, mixCommunication: 2, mixAptitude: 2 }),
+    ).toMatchObject({ mixTechnical: 4, mixCommunication: 2, mixAptitude: 2 });
+    for (const mix of [
+      { mixTechnical: 10, mixCommunication: 10, mixAptitude: 10 },
+      { mixTechnical: 1, mixCommunication: 0, mixAptitude: 0 },
+    ]) {
+      expect(resolveAiInterviewPolicy(mix)).toMatchObject({
+        mixTechnical: 3,
+        mixCommunication: 1,
+        mixAptitude: 2,
+      });
+      expect(
+        aiInterviewPolicyWriteSchema.safeParse({ ...defaultAiInterviewPolicy(), ...mix }).success,
+      ).toBe(false);
+    }
   });
 });
 

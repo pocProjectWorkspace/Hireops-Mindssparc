@@ -45,6 +45,7 @@ export * from "./reports";
 export * from "./ask-data";
 export * from "./interview-transcripts";
 export * from "./ai-interview";
+export * from "./requisition-ai-assessment";
 export * from "./ai-interview-answers";
 export * from "./assessment-summary";
 export * from "./workday-import";

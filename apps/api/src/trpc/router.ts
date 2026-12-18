@@ -76,6 +76,7 @@ import {
   users,
   offers,
   interviewPlans,
+  requisitionAiAssessments,
   interviews,
   interviewPanelists,
   interviewFeedback,
@@ -341,6 +342,23 @@ import {
   getAiInterviewSessionOutputSchema,
   issueAiInterviewSessionInputSchema,
   issueAiInterviewSessionOutputSchema,
+  AI_ASSESSMENT_SEND_MAX,
+  CLOSED_APPLICATION_STAGES,
+  approveRequisitionAiQuestionsInputSchema,
+  generateRequisitionAiQuestionsInputSchema,
+  getRequisitionAiAssessmentInputSchema,
+  meetsAiAssessmentCutoff,
+  previewAiAssessmentCandidatesInputSchema,
+  previewAiAssessmentCandidatesOutputSchema,
+  requisitionAiAssessmentSchema,
+  saveRequisitionAiQuestionsInputSchema,
+  sendAiAssessmentsInputSchema,
+  sendAiAssessmentsOutputSchema,
+  type AiAssessmentScreening,
+  type AiAssessmentSkipReason,
+  type BulkMoveSelection,
+  type PreviewAiAssessmentCandidatesOutput,
+  type SendAiAssessmentsOutput,
   getAiInterviewEvidenceInputSchema,
   getAiInterviewEvidenceOutputSchema,
   regenerateAiInterviewEvidenceInputSchema,
@@ -1284,6 +1302,14 @@ import {
 } from "../lib/ai-interview-questions";
 import { issueSession as issueAiInterviewSessionLib } from "../lib/ai-interview-session";
 import {
+  approveRequisitionQuestions,
+  attachApprovedQuestions,
+  generateRequisitionQuestions,
+  getRequisitionAssessment,
+  issueAttachedSession,
+  saveRequisitionQuestions,
+} from "../lib/requisition-ai-assessment";
+import {
   getEvidence as getAiInterviewEvidenceLib,
   regenerateEvidence as regenerateAiInterviewEvidenceLib,
 } from "../lib/ai-interview-evidence-read";
@@ -1353,6 +1379,7 @@ import {
 } from "@hireops/api-types";
 import {
   loadAcceptingStatuses,
+  loadAiInterviewPolicy,
   loadEffectiveUploadLimits,
   loadMarketIntelPolicy,
   loadOfferPolicy,
@@ -7419,40 +7446,7 @@ export const appRouter = router({
       }
 
       // 1. Resolve the selection to concrete application ids (RLS-scoped).
-      let ids: string[];
-      if (input.selection.mode === "ids") {
-        ids = [...new Set(input.selection.applicationIds)];
-      } else {
-        const { conditions } = candidateListConditions(input.selection.filter, permsOf(ctx), {
-          slaThresholds: ctx.tenantId
-            ? await resolveTenantSlaThresholdsDb(ctx.tenantId)
-            : SLA_THRESHOLDS_HOURS,
-        });
-        const matched = await db
-          .select({ id: applications.id })
-          .from(applications)
-          .innerJoin(
-            candidates,
-            and(
-              eq(applications.candidateId, candidates.id),
-              eq(applications.tenantId, candidates.tenantId),
-            ),
-          )
-          .innerJoin(
-            persons,
-            and(eq(candidates.personId, persons.id), eq(candidates.tenantId, persons.tenantId)),
-          )
-          .where(whereAll(conditions))
-          .orderBy(desc(applications.createdAt), desc(applications.id))
-          .limit(BULK_MOVE_MAX + 1);
-        if (matched.length > BULK_MOVE_MAX) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `More than ${BULK_MOVE_MAX} candidates match these filters. Narrow the filters and try again.`,
-          });
-        }
-        ids = matched.map((m) => m.id);
-      }
+      const ids = await resolveBulkSelection(db, ctx, input.selection, BULK_MOVE_MAX);
 
       // 2. Current stages in one read; the plan is server-side only.
       const stageRows = ids.length
@@ -8868,6 +8862,279 @@ export const appRouter = router({
           expiresAt: issued.expiresAt,
         });
         return { ...issued, emailedTo };
+      });
+    }),
+
+  /* ───────── AI assessment per requisition: shared questions + cut-off ───────── */
+
+  getRequisitionAiAssessment: protectedProcedure
+    .input(getRequisitionAiAssessmentInputSchema)
+    .output(requisitionAiAssessmentSchema)
+    .query(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(ctx, "interviews.manage", "You don't have access to interviews.");
+      if (!ctx.tenantId) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+      }
+      return getRequisitionAssessment(ctx.sql, {
+        tenantId: ctx.tenantId,
+        requisitionId: input.requisitionId,
+      });
+    }),
+
+  generateRequisitionAiQuestions: protectedProcedure
+    .input(generateRequisitionAiQuestionsInputSchema)
+    .output(requisitionAiAssessmentSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(
+        ctx,
+        "interviews.manage",
+        "Only hiring managers, recruiters and admins can prepare AI assessment questions.",
+      );
+      return withAudit("generate_requisition_ai_questions", ctx, input, async () => {
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        return generateRequisitionQuestions(ctx.sql, {
+          tenantId: ctx.tenantId,
+          requisitionId: input.requisitionId,
+          mix: input.mix,
+          actorMembershipId: await resolveActorMembership(requireDb(ctx), ctx),
+          requestId: ctx.requestId,
+        });
+      });
+    }),
+
+  saveRequisitionAiQuestions: protectedProcedure
+    .input(saveRequisitionAiQuestionsInputSchema)
+    .output(requisitionAiAssessmentSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(
+        ctx,
+        "interviews.manage",
+        "Only hiring managers, recruiters and admins can edit AI assessment questions.",
+      );
+      return withAudit("save_requisition_ai_questions", ctx, input, async () => {
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        return saveRequisitionQuestions(ctx.sql, { tenantId: ctx.tenantId, ...input });
+      });
+    }),
+
+  approveRequisitionAiQuestions: protectedProcedure
+    .input(approveRequisitionAiQuestionsInputSchema)
+    .output(requisitionAiAssessmentSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(
+        ctx,
+        "interviews.manage",
+        "Only hiring managers, recruiters and admins can approve AI assessment questions.",
+      );
+      return withAudit("approve_requisition_ai_questions", ctx, input, async () => {
+        if (!ctx.tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        const membershipId = await resolveActorMembership(requireDb(ctx), ctx);
+        if (!membershipId) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "No membership in this tenant" });
+        }
+        return approveRequisitionQuestions(ctx.sql, {
+          tenantId: ctx.tenantId,
+          ...input,
+          approvedByMembershipId: membershipId,
+        });
+      });
+    }),
+
+  /** Who a cut-off would send the assessment to. Reads only; nobody is rejected. */
+  previewAiAssessmentCandidates: protectedProcedure
+    .input(previewAiAssessmentCandidatesInputSchema)
+    .output(previewAiAssessmentCandidatesOutputSchema)
+    .query(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(ctx, "interviews.manage", "You don't have access to interviews.");
+      requireCapability(ctx, "candidates.triage", "Candidates is a recruiter surface.");
+      const db = requireDb(ctx);
+      if (!ctx.tenantId) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+      }
+      const empty = { matching: 0, candidates: [], belowCutoff: 0, notScreened: 0, alreadySent: 0 };
+      const round = (await loadAiRounds(db, [input.requisitionId])).get(input.requisitionId);
+      if (!round) return empty;
+
+      const scoreVisible = (await resolveTenantAiSettingsDb(ctx.tenantId)).screeningScoreVisible;
+      const cutoff = scoreVisible ? input.cutoff : { ...input.cutoff, aiScore: null };
+      const privacy = await resolveTenantScreeningPrivacyDb(ctx.tenantId);
+      const rows = await loadAssessmentApplicants(
+        db,
+        ctx,
+        eq(applications.requisitionId, input.requisitionId),
+      );
+      const taken = await loadApplicationsWithRound(db, input.requisitionId, round.roundNumber);
+
+      const out: PreviewAiAssessmentCandidatesOutput = empty;
+      for (const r of rows) {
+        if (taken.has(r.applicationId)) {
+          out.alreadySent += 1;
+          continue;
+        }
+        if (assessmentStageBlock(r.stage, round.scorecardTemplate)) continue;
+        const screening = assessmentScreening(r);
+        if (!meetsAiAssessmentCutoff(screening, cutoff)) {
+          if (screening.mustHavesTotal === null && screening.aiScore === null) out.notScreened += 1;
+          else out.belowCutoff += 1;
+          continue;
+        }
+        out.matching += 1;
+        if (out.candidates.length >= AI_ASSESSMENT_SEND_MAX) continue;
+        const mask = resolveCandidateMasking({ roles: ctx.roles, stage: r.stage, privacy });
+        out.candidates.push({
+          applicationId: r.applicationId,
+          name: mask.maskName
+            ? candidateMaskLabel(r.candidateId)
+            : (r.fullName ?? "Unnamed candidate"),
+          stage: r.stage,
+          ...presentAiScore(r.aiScore, scoreVisible),
+          mustHavesMet: screening.mustHavesMet,
+          mustHavesTotal: screening.mustHavesTotal,
+        });
+      }
+      return out;
+    }),
+
+  /**
+   * Schedule the AI round and email the link, for many candidates at once.
+   * Each candidate runs in a savepoint: round, questions, link and email all
+   * land together or not at all, and one failure never stops the rest.
+   */
+  sendAiAssessments: protectedProcedure
+    .input(sendAiAssessmentsInputSchema)
+    .output(sendAiAssessmentsOutputSchema)
+    .mutation(async ({ ctx, input }) => {
+      await requireModule(ctx, "ai_interview");
+      requireCapability(
+        ctx,
+        "interviews.manage",
+        "Only hiring managers, recruiters and admins can send an AI assessment.",
+      );
+      requireCapability(ctx, "candidates.triage", "Candidates is a recruiter surface.");
+      return withAudit("send_ai_assessments", ctx, input, async () => {
+        const db = requireDb(ctx);
+        const tenantId = ctx.tenantId;
+        if (!tenantId) {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+        }
+        const ids = await resolveBulkSelection(db, ctx, input.selection, AI_ASSESSMENT_SEND_MAX);
+        const rows = ids.length
+          ? await loadAssessmentApplicants(db, ctx, inArray(applications.id, ids))
+          : [];
+        const byId = new Map(rows.map((r) => [r.applicationId, r]));
+        const requisitionIds = [...new Set(rows.map((r) => r.requisitionId))];
+        const rounds = await loadAiRounds(db, requisitionIds);
+        const taken = new Map<string, Set<string>>();
+        const ready = new Set<string>();
+        for (const requisitionId of requisitionIds) {
+          const round = rounds.get(requisitionId);
+          if (!round) continue;
+          taken.set(
+            requisitionId,
+            await loadApplicationsWithRound(db, requisitionId, round.roundNumber),
+          );
+          const setup = await getRequisitionAssessment(ctx.sql, { tenantId, requisitionId });
+          if (setup.status === "approved" && setup.staleQuestionKeys.length === 0) {
+            ready.add(requisitionId);
+          }
+        }
+
+        const scoreVisible = (await resolveTenantAiSettingsDb(tenantId)).screeningScoreVisible;
+        const cutoff = input.cutoff
+          ? { ...input.cutoff, aiScore: scoreVisible ? input.cutoff.aiScore : null }
+          : null;
+        const expiresInDays =
+          input.expiresInDays ?? (await loadAiInterviewPolicy(tenantId)).linkExpiryDays;
+
+        const skipReason = (
+          r: AssessmentApplicant | undefined,
+        ): AiAssessmentSkipReason | { roundNumber: number } => {
+          if (!r) return "not_found";
+          if (REQUISITION_CLOSED_STATUSES.has(r.requisitionStatus)) return "requisition_closed";
+          const round = rounds.get(r.requisitionId);
+          if (!round || !ready.has(r.requisitionId)) return "not_set_up";
+          if (taken.get(r.requisitionId)?.has(r.applicationId)) return "already_sent";
+          const blocked = assessmentStageBlock(r.stage, round.scorecardTemplate);
+          if (blocked) return blocked;
+          if (
+            cutoff &&
+            (r.requisitionId !== cutoff.requisitionId ||
+              !meetsAiAssessmentCutoff(assessmentScreening(r), cutoff))
+          ) {
+            return "below_cutoff";
+          }
+          if (!r.email) return "no_email";
+          return { roundNumber: round.roundNumber };
+        };
+
+        const results: SendAiAssessmentsOutput["results"] = [];
+        for (const applicationId of ids) {
+          const check = skipReason(byId.get(applicationId));
+          if (typeof check === "string") {
+            results.push({ applicationId, status: "skipped", skipReason: check });
+            continue;
+          }
+          try {
+            await db.transaction(async (tx) => {
+              const { interviewId } = await doScheduleRound(tx, ctx, {
+                applicationId,
+                roundNumber: check.roundNumber,
+                panelMembershipIds: [],
+              });
+              const link = await issueAttachedSession(tx, {
+                tenantId,
+                interviewId,
+                expiresInDays,
+                portalBaseUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3002",
+              });
+              // Nobody sees these links on screen, so a round whose email
+              // can't be queued must not exist.
+              if (!(await emailAiAssessmentLink(tx, ctx, { interviewId, ...link }))) {
+                throw new Error("assessment email was not queued");
+              }
+            });
+            results.push({ applicationId, status: "sent", skipReason: null });
+          } catch (err) {
+            ctx.log.warn(
+              { err, request_id: ctx.requestId, application_id: applicationId },
+              "sendAiAssessments: row failed",
+            );
+            const conflict = err instanceof TRPCError && err.code === "CONFLICT";
+            results.push({
+              applicationId,
+              status: "skipped",
+              skipReason: conflict ? "already_sent" : "error",
+            });
+          }
+        }
+
+        // Remember the cut-off that was used, for the next batch of CVs.
+        if (input.cutoff) {
+          await db
+            .update(requisitionAiAssessments)
+            .set({
+              cutoffMustHavePct: input.cutoff.mustHavePct,
+              ...(scoreVisible ? { cutoffAiScore: input.cutoff.aiScore } : {}),
+            })
+            .where(eq(requisitionAiAssessments.requisitionId, input.cutoff.requisitionId));
+        }
+
+        return {
+          requested: ids.length,
+          sent: results.filter((r) => r.status === "sent").length,
+          results,
+        };
       });
     }),
 
@@ -34301,6 +34568,26 @@ async function doScheduleRound(
 
   // AI assessment: nothing to confirm and nothing to invite to yet.
   if (!scheduledStart) {
+    // The requisition's question set belongs to its first AI assessment round.
+    const [firstAiRound] = await db
+      .select({ roundNumber: interviewPlans.roundNumber })
+      .from(interviewPlans)
+      .where(
+        and(
+          eq(interviewPlans.requisitionId, app.requisitionId),
+          eq(interviewPlans.mode, "ai_async"),
+        ),
+      )
+      .orderBy(interviewPlans.roundNumber)
+      .limit(1);
+    if (firstAiRound?.roundNumber === input.roundNumber) {
+      await attachApprovedQuestions(db, {
+        tenantId: app.tenantId,
+        requisitionId: app.requisitionId,
+        interviewId,
+        rubric: resolvedScorecardCriteria,
+      });
+    }
     return { interviewId, roundNumber: input.roundNumber, invitationSentTo: null };
   }
 
@@ -34389,6 +34676,174 @@ async function doScheduleRound(
   }
 
   return { interviewId, roundNumber: input.roundNumber, invitationSentTo };
+}
+
+/**
+ * A checkbox selection on the candidate list → application ids. "All N
+ * matching" is re-resolved from the filter here, never trusted from the page.
+ */
+async function resolveBulkSelection(
+  db: NonNullable<HonoTRPCContext["db"]>,
+  ctx: HonoTRPCContext,
+  selection: BulkMoveSelection,
+  max: number,
+): Promise<string[]> {
+  if (selection.mode === "ids") {
+    const ids = [...new Set(selection.applicationIds)];
+    if (ids.length > max) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Select up to ${max} candidates at a time.`,
+      });
+    }
+    return ids;
+  }
+  const { conditions } = candidateListConditions(selection.filter, permsOf(ctx), {
+    slaThresholds: ctx.tenantId
+      ? await resolveTenantSlaThresholdsDb(ctx.tenantId)
+      : SLA_THRESHOLDS_HOURS,
+  });
+  const matched = await db
+    .select({ id: applications.id })
+    .from(applications)
+    .innerJoin(
+      candidates,
+      and(
+        eq(applications.candidateId, candidates.id),
+        eq(applications.tenantId, candidates.tenantId),
+      ),
+    )
+    .innerJoin(
+      persons,
+      and(eq(candidates.personId, persons.id), eq(candidates.tenantId, persons.tenantId)),
+    )
+    .where(whereAll(conditions))
+    .orderBy(desc(applications.createdAt), desc(applications.id))
+    .limit(max + 1);
+  if (matched.length > max) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `More than ${max} candidates match these filters. Narrow the filters and try again.`,
+    });
+  }
+  return matched.map((m) => m.id);
+}
+
+/** Requisitions nobody should be sent an assessment for. */
+const REQUISITION_CLOSED_STATUSES = new Set<string>(["cancelled", "closed", "filled"]);
+
+/**
+ * Screening facts for the AI assessment cut-off, one row per application the
+ * caller may see (D-69: the same business-unit scope as the candidate list).
+ */
+async function loadAssessmentApplicants(
+  db: NonNullable<HonoTRPCContext["db"]>,
+  ctx: HonoTRPCContext,
+  where: SQL,
+) {
+  const population = await requirePopulation(
+    ctx,
+    "requisitions.read",
+    "You don't have access to requisitions.",
+  );
+  return db
+    .select({
+      applicationId: applications.id,
+      candidateId: applications.candidateId,
+      requisitionId: applications.requisitionId,
+      requisitionStatus: requisitions.status,
+      stage: applications.currentStage,
+      fullName: persons.fullName,
+      email: persons.emailPrimary,
+      aiScore: applications.aiScore,
+      ...screeningSummaryColumns,
+    })
+    .from(applications)
+    .innerJoin(
+      candidates,
+      and(
+        eq(applications.candidateId, candidates.id),
+        eq(applications.tenantId, candidates.tenantId),
+      ),
+    )
+    .innerJoin(
+      persons,
+      and(eq(candidates.personId, persons.id), eq(candidates.tenantId, persons.tenantId)),
+    )
+    .innerJoin(
+      requisitions,
+      and(
+        eq(applications.requisitionId, requisitions.id),
+        eq(applications.tenantId, requisitions.tenantId),
+      ),
+    )
+    .leftJoin(applicationScreeningEvidence, screeningEvidenceJoin())
+    .where(and(where, requisitionPopulationSubquery(db, population)))
+    .orderBy(
+      dsql`${applications.aiScore} DESC NULLS LAST`,
+      evidenceOrderSql(),
+      applications.createdAt,
+    );
+}
+type AssessmentApplicant = Awaited<ReturnType<typeof loadAssessmentApplicants>>[number];
+
+function assessmentScreening(r: AssessmentApplicant): AiAssessmentScreening {
+  return {
+    aiScore: r.aiScore === null ? null : Number(r.aiScore),
+    mustHavesMet: r.screeningMet,
+    mustHavesTotal: r.screeningCriteriaCount,
+  };
+}
+
+/** The first AI round of each requisition's plan. */
+async function loadAiRounds(db: NonNullable<HonoTRPCContext["db"]>, requisitionIds: string[]) {
+  const out = new Map<string, { roundNumber: number; scorecardTemplate: string }>();
+  if (requisitionIds.length === 0) return out;
+  const rows = await db
+    .select({
+      requisitionId: interviewPlans.requisitionId,
+      roundNumber: interviewPlans.roundNumber,
+      scorecardTemplate: interviewPlans.scorecardTemplate,
+    })
+    .from(interviewPlans)
+    .where(
+      and(
+        inArray(interviewPlans.requisitionId, requisitionIds),
+        eq(interviewPlans.mode, "ai_async"),
+      ),
+    )
+    .orderBy(interviewPlans.roundNumber);
+  for (const r of rows) if (!out.has(r.requisitionId)) out.set(r.requisitionId, r);
+  return out;
+}
+
+/** Applications that already hold a live (not cancelled) interview for the round. */
+async function loadApplicationsWithRound(
+  db: NonNullable<HonoTRPCContext["db"]>,
+  requisitionId: string,
+  roundNumber: number,
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ applicationId: interviews.applicationId })
+    .from(interviews)
+    .where(
+      and(
+        eq(interviews.requisitionId, requisitionId),
+        eq(interviews.roundNumber, roundNumber),
+        dsql`${interviews.status} <> 'cancelled'`,
+      ),
+    );
+  return new Set(rows.map((r) => r.applicationId));
+}
+
+/** Closed, or already beyond the stage the AI round belongs to. */
+function assessmentStageBlock(
+  stage: ApplicationStage,
+  scorecardTemplate: string,
+): "closed" | "past_stage" | null {
+  if (CLOSED_APPLICATION_STAGES.has(stage)) return "closed";
+  const { belongsToStage } = interviewStageContext(scorecardTemplate);
+  return STAGE_ORDER_INDEX[stage] > STAGE_ORDER_INDEX[belongsToStage] ? "past_stage" : null;
 }
 
 /**

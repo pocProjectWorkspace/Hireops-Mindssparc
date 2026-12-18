@@ -2,18 +2,22 @@
 
 import { useState } from "react";
 import {
+  AI_ASSESSMENT_SEND_MAX,
   BULK_MOVE_MAX,
   type ApplicationStage,
   type BulkMoveApplicationsInput,
   type BulkMoveApplicationsOutput,
+  type SendAiAssessmentsOutput,
 } from "@hireops/api-types";
 import { trpc } from "@/lib/trpc-client";
 import { Button } from "@/components/ui";
 import { useApplicationStageLabel } from "@/components/TenantLabelsProvider";
+import { useCapabilityFilter } from "@/components/CapabilitiesProvider";
 
 /**
  * PC-5 — the checkbox bulk-action bar on the candidates-by-role list. Shown
- * while a selection exists. Three actions, all ONE server mutation
+ * while a selection exists. "Send AI assessment" emails each role's approved
+ * assessment (sendAiAssessments). The other three are ONE server mutation
  * (bulkMoveApplications) with per-row results:
  *   - Advance to next stage (each row's own next stage)
  *   - Move to stage X
@@ -40,6 +44,7 @@ export function BulkActionsBar({
   count,
   previewRequisitionId,
   onDone,
+  onAssessmentsSent,
   onClear,
 }: {
   selection: BulkSelection;
@@ -48,6 +53,7 @@ export function BulkActionsBar({
   /** Role whose title the reject preview uses, when the selection is one role. */
   previewRequisitionId: string | null;
   onDone: (result: BulkMoveApplicationsOutput) => void;
+  onAssessmentsSent: (result: SendAiAssessmentsOutput) => void;
   onClear: () => void;
 }) {
   const utils = trpc.useUtils();
@@ -72,8 +78,21 @@ export function BulkActionsBar({
     },
   });
 
+  const canSee = useCapabilityFilter();
+  const [assessmentOpen, setAssessmentOpen] = useState(false);
+  const assess = trpc.sendAiAssessments.useMutation({
+    onSuccess: (res) => {
+      void utils.listCandidatesByRequisition.invalidate();
+      void utils.listCandidates.invalidate();
+      void utils.previewAiAssessmentCandidates.invalidate();
+      setAssessmentOpen(false);
+      onAssessmentsSent(res);
+    },
+  });
+
   const overCap = count > BULK_MOVE_MAX;
-  const disabled = bulk.isPending || count === 0 || overCap;
+  const busy = bulk.isPending || assess.isPending;
+  const disabled = busy || count === 0 || overCap;
   const run = (input: Omit<BulkMoveApplicationsInput, "selection">) =>
     bulk.mutate({ ...input, selection });
 
@@ -123,13 +142,57 @@ export function BulkActionsBar({
         >
           Move
         </Button>
+        {canSee(["interviews.manage"]) ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={disabled || count > AI_ASSESSMENT_SEND_MAX}
+            title={
+              count > AI_ASSESSMENT_SEND_MAX
+                ? `Assessments go to up to ${AI_ASSESSMENT_SEND_MAX} candidates at a time`
+                : undefined
+            }
+            onClick={() => setAssessmentOpen(true)}
+          >
+            Send AI assessment
+          </Button>
+        ) : null}
         <Button size="sm" variant="danger" disabled={disabled} onClick={() => setRejectOpen(true)}>
           Reject…
         </Button>
-        <Button size="sm" variant="ghost" disabled={bulk.isPending} onClick={onClear}>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClear}>
           Clear selection
         </Button>
       </div>
+      {assessmentOpen ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm AI assessment"
+          className="flex w-full flex-wrap items-center gap-2 rounded-md border border-brand-300 bg-white px-3 py-2 text-sm"
+        >
+          <span className="text-neutral-800">
+            Email the AI assessment to {count.toLocaleString("en-IN")} candidate
+            {count === 1 ? "" : "s"}? Each gets their role&apos;s approved questions. Anyone who
+            can&apos;t be sent it is skipped and listed with the reason.
+          </span>
+          <Button size="sm" disabled={disabled} onClick={() => assess.mutate({ selection })}>
+            {assess.isPending ? "Sending…" : "Send emails"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={assess.isPending}
+            onClick={() => setAssessmentOpen(false)}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : null}
+      {assess.error ? (
+        <p className="w-full text-xs text-status-error-700" role="alert">
+          {assess.error.message}
+        </p>
+      ) : null}
       {pendingMove && !bulk.isPending ? (
         <div
           role="alertdialog"

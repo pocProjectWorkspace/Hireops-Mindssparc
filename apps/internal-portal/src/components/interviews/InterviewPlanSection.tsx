@@ -75,6 +75,7 @@ export function InterviewPlanSection({
   const members = trpc.listTenantMemberships.useQuery(undefined, { enabled: canManage });
   // T3.3 / G16 — the tenant's non-archived panel pools, for the per-round picker.
   const pools = trpc.listPanelPools.useQuery({}, { enabled: canManage });
+  const utils = trpc.useUtils();
   const upsert = trpc.upsertInterviewPlan.useMutation();
 
   const [rounds, setRounds] = useState<EditableRound[] | null>(null);
@@ -201,6 +202,8 @@ export function InterviewPlanSection({
         })),
       });
       setNotice(`Saved ${res.roundCount} round${res.roundCount === 1 ? "" : "s"}.`);
+      // The AI assessment card depends on the AI round and its scorecard.
+      void utils.getRequisitionAiAssessment.invalidate({ requisitionId });
       await plan.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save the plan.");
