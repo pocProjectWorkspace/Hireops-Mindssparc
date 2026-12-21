@@ -48,6 +48,8 @@ export * from "./ai-interview";
 export * from "./requisition-ai-assessment";
 export * from "./ai-assessment-clock";
 export * from "./requisition-sourcing-brief";
+export * from "./sourcing-attribution";
+export * from "./partner-bulk-submit";
 export * from "./ai-interview-answers";
 export * from "./assessment-summary";
 export * from "./workday-import";

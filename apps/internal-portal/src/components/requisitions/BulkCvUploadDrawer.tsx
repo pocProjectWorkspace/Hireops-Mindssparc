@@ -7,6 +7,9 @@ import type { ChangeEvent, DragEvent } from "react";
 import Link from "next/link";
 import {
   BULK_CV_ATTESTATION_TEXT,
+  SOURCING_FOUND_ON,
+  SOURCING_FOUND_ON_LABELS,
+  isSourcingFoundOn,
   type BulkCvItemRow,
   type BulkCvItemStatus,
   type BulkCvUploadResponse,
@@ -27,6 +30,11 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-client";
  *
  * Candidates created this way are NOT emailed (they did not apply) — the copy
  * says so, and the attestation is the processing basis the batch records.
+ *
+ * SRC-A3 — optional "Found on" for a new batch (Naukri Resdex / LinkedIn
+ * Recruiter, when the CVs came from a search on the recruiter's own seat);
+ * stored on the batch and copied onto every application it creates. The
+ * "Source candidates" card opens this same drawer.
  */
 
 const API_BASE =
@@ -120,6 +128,7 @@ const UPLOAD_ERROR_LABEL: Record<string, string> = {
   forbidden: "Your role cannot upload CVs.",
   unauthorized: "Your session expired — sign in again.",
   no_files: "No files selected.",
+  invalid_found_on: "Choose where these CVs were found, or 'Not from a search'.",
 };
 
 export function BulkCvUploadButton({
@@ -165,6 +174,8 @@ function BulkCvUploadDrawer({
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [attested, setAttested] = useState(false);
+  // SRC-A3 — "" = not from a search.
+  const [foundOn, setFoundOn] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -258,7 +269,10 @@ function BulkCvUploadDrawer({
         const fd = new FormData();
         fd.append("requisitionId", requisitionId);
         if (currentBatch) fd.append("batchId", currentBatch);
-        else fd.append("attested", attested ? "true" : "false");
+        else {
+          fd.append("attested", attested ? "true" : "false");
+          if (isSourcingFoundOn(foundOn)) fd.append("foundOn", foundOn);
+        }
         for (const f of chunks[i] ?? []) fd.append("files", f, f.name);
         const res = await fetch(`${API_BASE}/api/upload/bulk-cv`, {
           method: "POST",
@@ -374,6 +388,28 @@ function BulkCvUploadDrawer({
               </div>
 
               {!batchId ? (
+                <label className="flex flex-wrap items-center gap-2 text-xs text-neutral-700">
+                  <span className="font-medium">Found on</span>
+                  <select
+                    value={foundOn}
+                    onChange={(e) => setFoundOn(e.target.value)}
+                    disabled={uploading !== null}
+                    className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs text-neutral-900 focus:border-brand-500 focus:outline-none"
+                  >
+                    <option value="">Not from a search</option>
+                    {SOURCING_FOUND_ON.map((k) => (
+                      <option key={k} value={k}>
+                        {SOURCING_FOUND_ON_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-neutral-500">
+                    Set this when the CVs came from a search on your own seat.
+                  </span>
+                </label>
+              ) : null}
+
+              {!batchId ? (
                 <label className="flex items-start gap-2 text-xs text-neutral-700">
                   <input
                     type="checkbox"
@@ -409,6 +445,7 @@ function BulkCvUploadDrawer({
                     onClick={() => {
                       setBatchId(null);
                       setAttested(false);
+                      setFoundOn("");
                     }}
                     disabled={uploading !== null}
                   >

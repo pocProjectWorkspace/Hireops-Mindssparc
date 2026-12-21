@@ -384,7 +384,12 @@ export function RequisitionDetailView({
       ) : null}
       {/* SRC-A1 — the search a recruiter runs on their own Naukri / LinkedIn seat. */}
       {!["cancelled", "closed", "filled"].includes(r.status) ? (
-        <SourcingBriefCard requisitionId={requisitionId} />
+        <SourcingBriefCard
+          requisitionId={requisitionId}
+          uploadRoleTitle={
+            canUploadCvs && (r.status === "approved" || r.status === "posted") ? r.title : null
+          }
+        />
       ) : null}
 
       {/* JD */}

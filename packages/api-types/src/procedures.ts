@@ -10,6 +10,7 @@ import { jdBiasScanSchema, biasCategorySchema, biasSeveritySchema } from "./bias
 import { skillsMatchResultSchema } from "./panel-prep";
 import { candidateLearningItemSchema } from "./learning";
 import { reportFiltersSchema } from "./reports";
+import { sourcingFoundOnSchema } from "./sourcing-attribution";
 import {
   screeningEvidenceSchema,
   screeningEvidenceSummarySchema,
@@ -4194,6 +4195,9 @@ export const partnerSubmitCandidateInputSchema = z.object({
   consentVersion: z.string().min(1).max(40),
   // PC-7 — optional screening answers the partner supplies (source 'partner').
   screening: screeningAnswersInputSchema.optional(),
+  // SRC-A3 — the board the partner found this CV on, under their own seat
+  // (stored on applications.source_detail). Omitted = not from a search.
+  foundOn: sourcingFoundOnSchema.optional(),
 });
 export type PartnerSubmitCandidateInput = z.infer<typeof partnerSubmitCandidateInputSchema>;
 

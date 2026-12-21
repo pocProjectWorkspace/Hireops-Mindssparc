@@ -8,6 +8,11 @@
  *                   carry 400 CVs; the first creates the batch)
  *   attested        "true" — required when creating a batch (the recruiter's
  *                   processing-basis attestation, BULK_CV_ATTESTATION_VERSION)
+ *   foundOn         optional, batch creation only — SRC-A3 "found on":
+ *                   naukri_resdex | linkedin_recruiter (isSourcingFoundOn).
+ *                   Stored on bulk_cv_batches.source_detail; the drain copies
+ *                   it onto every application it creates. Absent = not from
+ *                   a search.
  *   files           one or more PDF / DOCX / .zip files
  *
  * Auth: mounted under optionalAuth like the rest of /api/upload, so this
@@ -44,6 +49,7 @@ import {
 import {
   BULK_CV_ATTESTATION_VERSION,
   bulkCvUploadResponseSchema,
+  parseFoundOnField,
   type BulkCvUploadResponse,
 } from "@hireops/api-types";
 import type { OptionalAuthVars } from "../middleware/optional-auth";
@@ -66,7 +72,7 @@ const STORAGE_PUT_CONCURRENCY = 4;
 
 export const bulkCvUploadRoutes = new Hono<{ Variables: OptionalAuthVars }>();
 
-async function mapLimit<T, R>(
+export async function mapLimit<T, R>(
   items: T[],
   limit: number,
   fn: (item: T) => Promise<R>,
@@ -83,7 +89,7 @@ async function mapLimit<T, R>(
   return out;
 }
 
-function safeStorageName(name: string): string {
+export function safeStorageName(name: string): string {
   const base = name.split("/").pop() ?? name;
   return base.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "cv";
 }
@@ -120,6 +126,9 @@ bulkCvUploadRoutes.post("/", async (c) => {
   if (batchIdIn !== null && !UUID_SHAPE.test(batchIdIn)) {
     return c.json({ error: "invalid_batch_id" }, 400);
   }
+  // SRC-A3 — only read on batch creation (a continuation keeps the batch's).
+  const foundOn = parseFoundOnField(field("foundOn"));
+  if (!foundOn.ok) return c.json({ error: foundOn.error }, 400);
   const rawFiles = body["files"];
   const fileList = (Array.isArray(rawFiles) ? rawFiles : rawFiles ? [rawFiles] : []).filter(
     (f): f is File => f instanceof File,
@@ -144,9 +153,11 @@ bulkCvUploadRoutes.post("/", async (c) => {
   let existingBytes = 0;
   const existingChecksums = new Set<string>();
   if (batchIdIn) {
+    // SRC-A4 — a partner batch is not continuable from here (partner_org_id
+    // set = the partner route's batch): same 404 as an unknown id.
     const [batch] = await poolSql<{ requisition_id: string; uploaded_by_user_id: string }[]>`
       SELECT requisition_id, uploaded_by_user_id FROM public.bulk_cv_batches
-      WHERE tenant_id = ${tenantId} AND id = ${batchIdIn} LIMIT 1
+      WHERE tenant_id = ${tenantId} AND id = ${batchIdIn} AND partner_org_id IS NULL LIMIT 1
     `;
     if (!batch || batch.requisition_id !== requisitionId) {
       return c.json({ error: "batch_not_found" }, 404);
@@ -275,6 +286,7 @@ bulkCvUploadRoutes.post("/", async (c) => {
           uploadedByMembershipId: membership[0]?.id ?? null,
           basis: "recruiter_attested",
           attestationVersion: BULK_CV_ATTESTATION_VERSION,
+          sourceDetail: foundOn.foundOn,
         });
       } else {
         await db

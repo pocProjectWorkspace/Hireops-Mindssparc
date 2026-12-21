@@ -3,7 +3,7 @@
  * function takes a tenant-bound db (RLS) AND an explicit tenant predicate.
  */
 
-import { and, desc, eq, inArray, isNotNull, sql as dsql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql as dsql } from "drizzle-orm";
 import {
   bulkCvBatches,
   bulkCvItems,
@@ -127,6 +127,15 @@ const batchCols = {
   uploadedByUserId: bulkCvBatches.uploadedByUserId,
 };
 
+/**
+ * Tenant reads see TENANT batches only. A partner batch (SRC-A4, 0142) is the
+ * partner's upload: its candidates reach the tenant exactly like single
+ * partner submissions (source partner_empanelled, source_partner_id,
+ * submitted_by_partner_user_id, ownership claim), so the recruiter's
+ * "Upload CVs" drawer does not list it, open it or retry it.
+ */
+const tenantBatchOnly = isNull(bulkCvBatches.partnerOrgId);
+
 /** The requisition's batches, newest first (bounded — the drawer shows recent ones). */
 export async function listBatchesForRequisition(
   db: TenantBoundDb,
@@ -138,7 +147,11 @@ export async function listBatchesForRequisition(
     .select(batchCols)
     .from(bulkCvBatches)
     .where(
-      and(eq(bulkCvBatches.tenantId, tenantId), eq(bulkCvBatches.requisitionId, requisitionId)),
+      and(
+        eq(bulkCvBatches.tenantId, tenantId),
+        eq(bulkCvBatches.requisitionId, requisitionId),
+        tenantBatchOnly,
+      ),
     )
     .orderBy(desc(bulkCvBatches.createdAt))
     .limit(limit);
@@ -154,7 +167,9 @@ export async function getBatchWithItems(
   const [row] = await db
     .select(batchCols)
     .from(bulkCvBatches)
-    .where(and(eq(bulkCvBatches.tenantId, tenantId), eq(bulkCvBatches.id, batchId)))
+    .where(
+      and(eq(bulkCvBatches.tenantId, tenantId), eq(bulkCvBatches.id, batchId), tenantBatchOnly),
+    )
     .limit(1);
   if (!row) return null;
   const [batch] = await summarise(db, tenantId, [row]);

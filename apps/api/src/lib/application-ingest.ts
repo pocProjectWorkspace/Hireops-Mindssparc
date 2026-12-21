@@ -388,6 +388,12 @@ export interface IngestApplicationArgs {
   personId: string;
   resumeUploadKey: string;
   source: ApplicationSource;
+  /**
+   * applications.source_detail for a NEW application row (0138 pattern
+   * `^[a-z0-9_]{1,40}$`), e.g. the SRC-A3 "found on" board. An existing
+   * application keeps whatever it already has.
+   */
+  sourceDetail?: string | null;
   /** The parse of `resumeUploadKey` (see parseStoredResume). */
   parse: StoredResumeParse;
   /**
@@ -533,6 +539,7 @@ export async function ingestApplication(
           candidateId,
           requisitionId,
           source: args.source,
+          ...(args.sourceDetail ? { sourceDetail: args.sourceDetail } : {}),
           knockoutPassed: knockoutEval.passed,
           knockoutFailures: knockoutEval.failures.length > 0 ? knockoutEval.failures : null,
           knockoutEvaluatedAt,

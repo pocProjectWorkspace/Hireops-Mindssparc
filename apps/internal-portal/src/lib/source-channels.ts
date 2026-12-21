@@ -16,6 +16,8 @@
  * UI says so wherever it would otherwise imply a live integration.
  */
 
+import { sourcingFoundOnLabel } from "@hireops/api-types";
+
 export type ApplySource = "career_site" | "referral" | "job_board" | "whatsapp";
 
 export interface TrackedChannel {
@@ -46,9 +48,14 @@ export function trackedChannel(key: string | null | undefined): TrackedChannel |
   return BY_KEY.get(key.toLowerCase()) ?? null;
 }
 
-/** Human label for an application's source_detail ("naukri" → "Naukri"). */
+/**
+ * Human label for an application's source_detail ("naukri" → "Naukri").
+ * SRC-A3: also the sourcing "found on" boards ("naukri_resdex" → "Naukri
+ * Resdex"). Those are NOT tracked apply-link channels (a search seat is not a
+ * place a JD is published), so they stay out of TRACKED_CHANNELS.
+ */
 export function sourceDetailLabel(key: string): string {
-  return trackedChannel(key)?.label ?? key.replace(/_/g, " ");
+  return trackedChannel(key)?.label ?? sourcingFoundOnLabel(key) ?? key.replace(/_/g, " ");
 }
 
 export const JOB_BOARD_KEYS = TRACKED_CHANNELS.filter((c) => c.source === "job_board").map(

@@ -32,6 +32,25 @@
  *          uploader; metadata carries the batch + item ids)
  *        - the item row's terminal state
  *
+ * SRC-A3: a batch's `source_detail` ("found on") is passed to the ingest as
+ * the new application's source_detail.
+ *
+ * SRC-A4 — PARTNER batches (bulk_cv_batches.partner_org_id set, 0142). Steps
+ * 1–2 are the same (plus: the submitting partner user must still be active —
+ * 'failed' partner_access_revoked). Step 3 is NOT the recruiter path: the
+ * file goes through the single partner submission's decision
+ * (@hireops/api/partner-submission — assignment, accepting status,
+ * cooling-off, ownership claim, dedup row, receipt), inside ONE tenant-bound
+ * transaction that impersonates the SUBMITTING PARTNER USER with the
+ * synthetic claims partnerProcedure builds ({sub: their auth user id, tid,
+ * tenant_slug, roles: [their partner role]}) — never a tenant recruiter. That
+ * transaction can do exactly what the same partner's single submission can.
+ * Outcome → item row via partnerBulkItemFromOutcome; a refusal (cooling-off,
+ * claimed concurrently, requisition no longer accepting / assigned) rolls
+ * the transaction back and the item goes 'failed' with that reason. The
+ * partner receipt email is sent per submitted candidate, exactly as single
+ * submit sends it (same template, same per-application dedup key).
+ *
  * NO candidate email is sent from here, by design — these people did not
  * apply. (The public apply path's "application received" email lives in
  * submitApplication, not in the shared core.) A new candidate row carries
@@ -69,8 +88,18 @@ import {
   type ResumeParser,
 } from "@hireops/api/application-ingest";
 import { loadTenantAcceptingStatuses } from "@hireops/api/bulk-cv/policy";
+import {
+  decidePartnerSubmission,
+  enqueuePartnerSubmissionReceived,
+  PartnerSubmissionRefusal,
+} from "@hireops/api/partner-submission";
 import { StorageNotFoundError } from "@hireops/api/storage";
-import { tenantGateSql } from "./tenant-gate";
+import {
+  isSourcingFoundOn,
+  partnerBulkItemFromOutcome,
+  partnerBulkRefusalReason,
+} from "@hireops/api-types";
+import { moduleNotDisabledSql, tenantGateSql } from "./tenant-gate";
 
 /** Attempts before a row goes terminal. */
 export const BULK_CV_ATTEMPT_CAP = 3;
@@ -126,6 +155,17 @@ interface BatchInfo {
   uploaded_by_user_id: string;
   uploaded_by_membership_id: string | null;
   tenant_slug: string;
+  /** SRC-A3 "found on" (0142). */
+  source_detail: string | null;
+  attestation_version: string;
+  /** SRC-A4 — set on a partner batch only (0142). */
+  partner_org_id: string | null;
+  submitted_by_partner_user_id: string | null;
+  /** The submitting partner user, re-read now (null when not a partner batch). */
+  partner_active: boolean | null;
+  partner_role: string | null;
+  partner_full_name: string | null;
+  partner_email: string | null;
 }
 
 /**
@@ -164,7 +204,21 @@ export async function drainBulkCvOnce(opts: BulkCvDrainOpts): Promise<BulkCvDrai
          OR (status = 'parsing' AND lease_expires_at < now()
              AND attempt_count < ${BULK_CV_ATTEMPT_CAP}))
       -- C1-F10: skip rows of non-active tenants (D3) + module off (D4).
-        ${tenantGateSql("bulk_cv_items", "bulk_cv_upload")}
+      -- SRC-A4: a tenant batch needs bulk_cv_upload; a partner batch needs
+      -- partner_portal + sourcing (the modules its upload route requires).
+        ${tenantGateSql("bulk_cv_items")}
+        AND (
+          CASE WHEN EXISTS (
+            SELECT 1 FROM public.bulk_cv_batches gate_b
+             WHERE gate_b.tenant_id = bulk_cv_items.tenant_id
+               AND gate_b.id = bulk_cv_items.batch_id
+               AND gate_b.partner_org_id IS NOT NULL
+          )
+          THEN (${moduleNotDisabledSql("bulk_cv_items", "partner_portal")}
+                AND ${moduleNotDisabledSql("bulk_cv_items", "sourcing")})
+          ELSE ${moduleNotDisabledSql("bulk_cv_items", "bulk_cv_upload")}
+          END
+        )
       ORDER BY created_at
       LIMIT ${batchSize}
       FOR UPDATE SKIP LOCKED
@@ -275,13 +329,41 @@ async function processItem(
   const [batch] = await poolSql<BatchInfo[]>`
     SELECT b.uploaded_by_user_id::text AS uploaded_by_user_id,
            b.uploaded_by_membership_id::text AS uploaded_by_membership_id,
-           t.slug AS tenant_slug
+           t.slug AS tenant_slug,
+           b.source_detail,
+           b.attestation_version,
+           b.partner_org_id::text AS partner_org_id,
+           b.submitted_by_partner_user_id::text AS submitted_by_partner_user_id,
+           pu.active AS partner_active,
+           pu.role::text AS partner_role,
+           pu.full_name AS partner_full_name,
+           pu.email AS partner_email
     FROM public.bulk_cv_batches b
     JOIN public.tenants t ON t.id = b.tenant_id
+    LEFT JOIN public.partner_users pu
+      ON pu.tenant_id = b.tenant_id AND pu.id = b.submitted_by_partner_user_id
+     AND pu.partner_org_id = b.partner_org_id
     WHERE b.tenant_id = ${row.tenant_id} AND b.id = ${row.batch_id}
   `;
   // Unreachable by construction (FK, CASCADE).
   if (!batch) throw new ItemError("batch_missing", true);
+  // SRC-A4 — a partner whose access was removed after uploading submits
+  // nothing more (partnerProcedure would refuse them now too).
+  const isPartnerBatch = batch.partner_org_id !== null;
+  if (isPartnerBatch && batch.partner_active !== true) {
+    throw new ItemError("partner_access_revoked", true);
+  }
+  if (isPartnerBatch) {
+    // Cheap pre-check before the parse (a model call); the decision re-checks
+    // inside its transaction, which is the authoritative one.
+    const [assigned] = await poolSql<{ ok: number }[]>`
+      SELECT 1 AS ok FROM public.partner_assignments
+      WHERE tenant_id = ${row.tenant_id} AND partner_org_id = ${batch.partner_org_id}
+        AND requisition_id = ${row.requisition_id} AND status = 'active'
+      LIMIT 1
+    `;
+    if (!assigned) throw new ItemError("requisition_not_assigned", true);
+  }
 
   // ── 2. Parse (outside any tx — a model call) ─────────────────────────
   let parse: Awaited<ReturnType<typeof parseStoredResume>>;
@@ -314,6 +396,10 @@ async function processItem(
   // tenant's default country, so it is resolved inside the tenant-bound tx.
   const phoneUsable = phone !== null && normalisePhone(phone).length >= 6;
   if (!emailNorm && !phoneUsable) throw new ItemError("no_contact_details", true);
+
+  if (isPartnerBatch) {
+    return processPartnerItem(row, batch, parse, { email, phone: phoneUsable ? phone : null }, log);
+  }
 
   // ── 3. One tenant-bound tx as the uploader ───────────────────────────
   const claims = {
@@ -416,6 +502,8 @@ async function processItem(
         personId,
         resumeUploadKey: row.storage_key as string,
         source: "bulk_upload",
+        // SRC-A3 — the batch's "found on" board, if the recruiter set one.
+        sourceDetail: isSourcingFoundOn(batch.source_detail) ? batch.source_detail : null,
         parse,
         // No candidate consent exists — see the header and migration 0123.
         candidateConsent: { grantedAt: null, version: null },
@@ -459,13 +547,123 @@ async function finishItem(
   row: ClaimedItem,
   status: Outcome,
   detail: string,
-  link: { candidateId: string; applicationId: string },
+  /** Null when nothing of the submitter's was linked (a blocked partner file). */
+  link: { candidateId: string; applicationId: string } | null,
 ): Promise<void> {
   await db.execute(drizzleSql`
     UPDATE public.bulk_cv_items
     SET status = ${status}, outcome_detail = ${detail}, failure_reason = NULL,
-        candidate_id = ${link.candidateId}, application_id = ${link.applicationId},
+        candidate_id = ${link?.candidateId ?? null}, application_id = ${link?.applicationId ?? null},
         lease_expires_at = NULL, updated_at = now()
     WHERE tenant_id = ${row.tenant_id} AND id = ${row.id}
   `);
+}
+
+/**
+ * SRC-A4 — one file of a PARTNER batch through the single-submission
+ * decision. Runs as the submitting partner user (synthetic partner claims,
+ * the partnerProcedure shape; no tenant membership, no recruiter role). A
+ * refusal rolls the transaction back and becomes a terminal ItemError with a
+ * partner-readable reason; any other error takes the normal retry path.
+ */
+async function processPartnerItem(
+  row: ClaimedItem,
+  batch: BatchInfo,
+  parse: Awaited<ReturnType<typeof parseStoredResume>>,
+  contact: { email: string | null; phone: string | null },
+  log: Logger,
+): Promise<Outcome> {
+  const personal = parse.parsed?.personal;
+  const partnerOrgId = batch.partner_org_id as string;
+  const partnerUserId = batch.submitted_by_partner_user_id as string;
+  const fullName = trimOrNull(personal?.full_name, 300);
+  const foundOn = isSourcingFoundOn(batch.source_detail) ? batch.source_detail : null;
+  const claims = {
+    sub: batch.uploaded_by_user_id,
+    tid: row.tenant_id,
+    tenant_slug: batch.tenant_slug,
+    // Non-null: processItem refused the item unless the partner user row was
+    // found and active.
+    roles: [batch.partner_role as string],
+  };
+  try {
+    return await withTenantContext(
+      claims,
+      async ({ db }) => {
+        const outcome = await decidePartnerSubmission(db, {
+          tenantId: row.tenant_id,
+          partnerOrgId,
+          partnerUserId,
+          requisitionId: row.requisition_id,
+          resumeUploadKey: row.storage_key as string,
+          consentVersion: batch.attestation_version,
+          candidate: {
+            fullName,
+            email: contact.email,
+            phone: contact.phone,
+            locationCountry: iso2OrNull(personal?.location_country ?? null),
+            locationCity: trimOrNull(personal?.location_city, 200),
+            linkedinUrl: trimOrNull(personal?.linkedin_url, 500),
+          },
+          submissionMetadata: {
+            source: "partner_bulk_upload",
+            requisitionId: row.requisition_id,
+            batchId: row.batch_id,
+            itemId: row.id,
+            fileName: row.file_name,
+            consentVersion: batch.attestation_version,
+            foundOn,
+          },
+          foundOn,
+          parse,
+          serialiseByContact: true,
+          onReceipt: (applicationId) =>
+            enqueuePartnerSubmissionReceived(
+              db,
+              { log, requestId: row.id },
+              {
+                tenantId: row.tenant_id,
+                requisitionId: row.requisition_id,
+                applicationId,
+                candidateName: fullName ?? row.file_name,
+                partnerContactName: batch.partner_full_name ?? "",
+                partnerEmail: batch.partner_email ?? "",
+              },
+            ),
+          log,
+          requestId: row.id,
+          logLabel: "partnerBulkCv",
+        });
+        const item = partnerBulkItemFromOutcome(outcome);
+        await finishItem(
+          db,
+          row,
+          item.status,
+          item.outcomeDetail,
+          outcome.outcome === "duplicate_blocked"
+            ? null
+            : { candidateId: outcome.candidateId, applicationId: outcome.applicationId },
+        );
+        log.info({ outcome: outcome.outcome, detail: item.outcomeDetail }, "bulk_cv.partner_done");
+        return item.status;
+      },
+      {
+        actorUserId: batch.uploaded_by_user_id,
+        actorMembershipId: null,
+        requestId: row.id,
+        source: "system",
+      },
+    );
+  } catch (err) {
+    if (err instanceof PartnerSubmissionRefusal) {
+      throw new ItemError(
+        partnerBulkRefusalReason(
+          err.reason,
+          err.coolingEndsAt ? err.coolingEndsAt.toISOString().slice(0, 10) : null,
+        ),
+        true,
+      );
+    }
+    throw err;
+  }
 }
