@@ -3,13 +3,17 @@
 import { useState } from "react";
 import {
   findProtectedTerms,
+  SOURCING_FOUND_ON,
+  SOURCING_FOUND_ON_LABELS,
   sourcingSpecSchema,
+  type RequisitionFoundOnCounts,
   type RequisitionSourcingBriefView,
   type SourcingSpec,
 } from "@hireops/api-types";
 import { Button, Card } from "@/components/ui";
 import { useCapabilityFilter } from "@/components/CapabilitiesProvider";
 import { trpc } from "@/lib/trpc-client";
+import { BulkCvUploadButton } from "./BulkCvUploadDrawer";
 
 /**
  * Source candidates for one role (SRC-A1): AI drafts a search spec from the
@@ -21,12 +25,23 @@ import { trpc } from "@/lib/trpc-client";
 const fieldCls =
   "rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm text-neutral-900 focus:border-brand-500 focus:outline-none disabled:bg-neutral-50";
 
-export function SourcingBriefCard({ requisitionId }: { requisitionId: string }) {
+export function SourcingBriefCard({
+  requisitionId,
+  uploadRoleTitle = null,
+}: {
+  requisitionId: string;
+  /** Set when this user may bulk-upload CVs to the role now (SRC-A3 entry point). */
+  uploadRoleTitle?: string | null;
+}) {
   const canSee = useCapabilityFilter();
   const allowed = canSee(["candidates.triage"]);
   const q = trpc.getRequisitionSourcingBrief.useQuery(
     { requisitionId },
     { retry: false, enabled: allowed },
+  );
+  const counts = trpc.getRequisitionFoundOnCounts.useQuery(
+    { requisitionId },
+    { retry: false, enabled: allowed && q.isSuccess },
   );
 
   // The module is off for this tenant, or the role doesn't source candidates.
@@ -49,7 +64,51 @@ export function SourcingBriefCard({ requisitionId }: { requisitionId: string }) 
       ) : brief ? (
         <Brief brief={brief} />
       ) : null}
+      {uploadRoleTitle ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-4">
+          <BulkCvUploadButton requisitionId={requisitionId} roleTitle={uploadRoleTitle} size="sm" />
+          <span className="text-xs text-neutral-500">Bring back the CVs you found.</span>
+        </div>
+      ) : null}
+      {counts.data ? <FoundOnCounts data={counts.data} /> : null}
     </Card>
+  );
+}
+
+/* ───────────────────────────── found-on counts (SRC-A3) ───────────────────────────── */
+
+function FoundOnCounts({ data }: { data: RequisitionFoundOnCounts }) {
+  if (data.holders.length === 0) return null;
+  return (
+    <section className="mt-4 border-t border-neutral-100 pt-4">
+      <h4 className="text-sm font-semibold text-neutral-900">Found through these searches</h4>
+      <table className="mt-2 w-full text-left text-xs">
+        <thead className="text-neutral-500">
+          <tr>
+            <th className="py-1 pr-3 font-medium">Searched by</th>
+            {SOURCING_FOUND_ON.map((k) => (
+              <th key={k} className="py-1 pr-3 text-right font-medium">
+                {SOURCING_FOUND_ON_LABELS[k]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="text-neutral-900">
+          {data.holders.map((h) => (
+            <tr key={h.partnerOrgId ?? "tenant"} className="border-t border-neutral-100">
+              <td className="py-1 pr-3">
+                {h.holder === "tenant" ? "Your recruiters" : (h.name ?? "Partner")}
+              </td>
+              {SOURCING_FOUND_ON.map((k) => (
+                <td key={k} className="py-1 pr-3 text-right tabular-nums">
+                  {h.counts[k]}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

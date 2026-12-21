@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { TRPCError } from "@trpc/server";
 import type {
+  PartnerClaimTerms,
+  PartnerGetFoundOnCountsOutput,
   PartnerGetRequisitionDetailOutput,
   PartnerGetSourcingBriefOutput,
 } from "@hireops/api-types";
@@ -10,6 +12,7 @@ import { PartnerShell } from "@/components/PartnerShell";
 import { NotAPartner } from "@/components/dashboard/NotAPartner";
 import { fmtCompBand, fmtDate, humanise, reqStatusTone } from "@/components/reqs/req-format";
 import { SourcingSearchSection } from "@/components/reqs/SourcingSearchSection";
+import { BulkSubmitSection } from "@/components/reqs/BulkSubmitSection";
 import { Badge, Card, EmptyState } from "@/components/ui";
 
 // Session-dependent reads — never prerender.
@@ -93,6 +96,25 @@ export default async function RequisitionDetailPage({
     brief = await caller.partnerGetSourcingBrief({ requisitionId: req.requisitionId });
   } catch (err) {
     console.error("[reqs/detail] partnerGetSourcingBrief failed", err);
+  }
+  // SRC-A3 — this org's own "found on" counts; same best-effort rule.
+  let foundOn: PartnerGetFoundOnCountsOutput | null = null;
+  if (brief?.available) {
+    try {
+      foundOn = await caller.partnerGetFoundOnCounts({ requisitionId: req.requisitionId });
+    } catch (err) {
+      console.error("[reqs/detail] partnerGetFoundOnCounts failed", err);
+    }
+  }
+
+  // SRC-A4 — the ownership terms the "Submit several CVs" attestation quotes
+  // (the single Submit form's source). Best effort: without them the bulk
+  // panel is not offered and the single Submit link still is.
+  let claimTerms: PartnerClaimTerms | null = null;
+  try {
+    claimTerms = await caller.partnerGetClaimTerms({});
+  } catch (err) {
+    console.error("[reqs/detail] partnerGetClaimTerms failed", err);
   }
 
   return (
@@ -221,7 +243,7 @@ export default async function RequisitionDetailPage({
         </section>
 
         {/* The search to run in the partner's own Naukri / LinkedIn Recruiter seat */}
-        {brief?.available ? <SourcingSearchSection brief={brief} /> : null}
+        {brief?.available ? <SourcingSearchSection brief={brief} foundOn={foundOn} /> : null}
 
         {/* The point of the page */}
         <Card className="flex flex-wrap items-center justify-between gap-3">
@@ -242,6 +264,16 @@ export default async function RequisitionDetailPage({
             Submit candidate
           </a>
         </Card>
+
+        {/* SRC-A4 — several CVs at once (hides itself without the sourcing module) */}
+        {claimTerms ? (
+          <BulkSubmitSection
+            requisitionId={req.requisitionId}
+            roleTitle={req.title}
+            tenantName={me.tenantDisplayName}
+            claimTerms={claimTerms}
+          />
+        ) : null}
       </div>
     </PartnerShell>
   );

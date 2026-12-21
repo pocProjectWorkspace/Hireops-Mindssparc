@@ -29,14 +29,14 @@ import { ZodError } from "zod";
 import { withTenantContext, sql as poolSql, type JwtClaims, type TenantBoundDb } from "@hireops/db";
 import type { Logger } from "@hireops/observability";
 import {
-  MODULE_DISABLED_ERROR_PREFIX,
   NOT_PLATFORM_OPERATOR_ERROR,
   PLATFORM_WRITE_ROLES,
   TENANT_SUSPENDED_ERROR,
   type PlatformOperatorRole,
 } from "@hireops/api-types";
-import { assertTenantActive, isModuleEnabled } from "../lib/platform/tenant-access";
+import { assertTenantActive } from "../lib/platform/tenant-access";
 import { resolveCallerPermissions, type CallerPermissions } from "../lib/permissions/resolve";
+import { resolvePartnerIdentity } from "../lib/partner-identity";
 
 export interface HonoTRPCContext {
   tenantId: string | null;
@@ -115,21 +115,9 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
   return result;
 });
 
-/**
- * Resolved partner context, attached to ctx by partnerProcedure. Mirrors
- * how protectedProcedure guarantees ctx.db, but here we ALSO carry the
- * partner org + role + identity because a partner-only JWT can't.
- */
-export interface PartnerContext {
-  partnerUserId: string;
-  partnerOrgId: string;
-  tenantId: string;
-  role: string;
-  displayName: string;
-  email: string;
-  orgName: string;
-  tenantDisplayName: string;
-}
+// PartnerContext + the identity lookup live in lib/partner-identity.ts (SRC-A4:
+// shared with the partner bulk CV upload route). Re-exported for existing importers.
+export type { PartnerContext } from "../lib/partner-identity";
 
 /**
  * partnerProcedure — the partner-portal auth tier (PARTNER-01).
@@ -163,74 +151,19 @@ export const partnerProcedure = t.procedure.use(async ({ ctx, next }) => {
     throw new TRPCError({ code: "UNAUTHORIZED" });
   }
 
-  // Service-role lookup (RLS-bypassing): find the active partner identity by
-  // auth user id. Joins tenants (must be active) + partner_orgs (org name +
-  // compound-tenant sanity). LIMIT 1 — (tenant_id, user_id) is unique and a
-  // human is partner in at most one tenant per identity in the POC.
-  const rows = await ctx.sql<
-    {
-      partner_user_id: string;
-      partner_org_id: string;
-      tenant_id: string;
-      tenant_slug: string;
-      role: string;
-      full_name: string;
-      email: string;
-      org_name: string;
-      tenant_display_name: string;
-      tenant_status: string;
-    }[]
-  >`
-    SELECT pu.id AS partner_user_id, pu.partner_org_id, pu.tenant_id,
-           t.slug AS tenant_slug, pu.role::text AS role, pu.full_name, pu.email,
-           po.name AS org_name, t.display_name AS tenant_display_name,
-           t.status AS tenant_status
-    FROM public.partner_users pu
-    JOIN public.tenants t ON t.id = pu.tenant_id
-    JOIN public.partner_orgs po ON po.id = pu.partner_org_id AND po.tenant_id = pu.tenant_id
-    WHERE pu.user_id = ${ctx.userId} AND pu.active = true
-    ORDER BY (t.status = 'active') DESC
-    LIMIT 1
-  `;
-  const p = rows[0];
-  if (!p) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "not_a_partner_account" });
+  // The lookup + lifecycle (D3) + `partner_portal` module (D4) checks, shared
+  // with the partner bulk CV upload route (lib/partner-identity.ts).
+  const identity = await resolvePartnerIdentity(ctx.sql, ctx.userId);
+  if (!identity.ok) {
+    throw new TRPCError({ code: "FORBIDDEN", message: identity.reason });
   }
-  // C1-F10 (D3): the partner exists but their hiring organisation is not
-  // active — refuse with the lifecycle reason rather than "not a partner".
-  if (p.tenant_status !== "active") {
-    throw new TRPCError({ code: "FORBIDDEN", message: TENANT_SUSPENDED_ERROR });
-  }
-  // C1-F10 (D4): the whole partner API is the `partner_portal` module.
-  if (!(await isModuleEnabled(ctx.sql, p.tenant_id, "partner_portal"))) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: `${MODULE_DISABLED_ERROR_PREFIX}partner_portal`,
-    });
-  }
-
-  const partnerClaims: JwtClaims = {
-    sub: ctx.userId,
-    tid: p.tenant_id,
-    tenant_slug: p.tenant_slug,
-    roles: [p.role],
-  };
-  const partner: PartnerContext = {
-    partnerUserId: p.partner_user_id,
-    partnerOrgId: p.partner_org_id,
-    tenantId: p.tenant_id,
-    role: p.role,
-    displayName: p.full_name,
-    email: p.email,
-    orgName: p.org_name,
-    tenantDisplayName: p.tenant_display_name,
-  };
+  const { partner, claims: partnerClaims } = identity;
 
   return withTenantContext(
     partnerClaims,
     async ({ db }) => {
       return next({
-        ctx: { ...ctx, db, tenantId: p.tenant_id, claims: partnerClaims, partner },
+        ctx: { ...ctx, db, tenantId: partner.tenantId, claims: partnerClaims, partner },
       });
     },
     {

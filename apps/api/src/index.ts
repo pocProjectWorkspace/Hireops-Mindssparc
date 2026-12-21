@@ -10,6 +10,7 @@ import { optionalAuth, type OptionalAuthVars } from "./middleware/optional-auth"
 import { testRoutes } from "./routes/test";
 import { uploadRoutes } from "./routes/upload";
 import { bulkCvUploadRoutes } from "./routes/bulk-cv-upload";
+import { partnerBulkCvUploadRoutes } from "./routes/partner-bulk-cv-upload";
 import { onboardingDocumentRoutes } from "./routes/onboarding-documents";
 import { candidateDocumentRoutes } from "./routes/candidate-documents";
 import { applicationDocumentRoutes } from "./routes/application-documents";
@@ -85,6 +86,9 @@ app.route("/api/upload", uploadRoutes);
 // PC-2 bulk CV upload — same optionalAuth mount; the handler enforces JWT +
 // role itself and opens its own short tenant-bound tx after the storage writes.
 app.route("/api/upload/bulk-cv", bulkCvUploadRoutes);
+// SRC-A4 — partner bulk CV submit. Same optionalAuth mount; the handler
+// resolves the partner exactly as partnerProcedure does (lib/partner-identity).
+app.route("/api/upload/partner-bulk-cv", partnerBulkCvUploadRoutes);
 
 // Onboarding document upload + download (ONBOARD-05). Behind the STRICT
 // tenant-context middleware — these carry heavy PII, so unlike the public

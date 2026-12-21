@@ -363,6 +363,20 @@ import {
   PARTNER_SOURCING_BRIEF_UNAVAILABLE,
   toPartnerSourcingBrief,
   saveRequisitionSourcingBriefInputSchema,
+  SOURCING_FOUND_ON,
+  getRequisitionFoundOnCountsInputSchema,
+  requisitionFoundOnCountsSchema,
+  groupFoundOnCounts,
+  partnerGetFoundOnCountsInputSchema,
+  partnerGetFoundOnCountsOutputSchema,
+  toPartnerFoundOnCounts,
+  PARTNER_BULK_CV_MAX_FILES,
+  partnerListBulkCvBatchesInputSchema,
+  partnerListBulkCvBatchesOutputSchema,
+  partnerGetBulkCvBatchInputSchema,
+  partnerGetBulkCvBatchOutputSchema,
+  type PartnerListBulkCvBatchesOutput,
+  type PartnerGetBulkCvBatchOutput,
   sendAiAssessmentsInputSchema,
   sendAiAssessmentsOutputSchema,
   type AiAssessmentScreening,
@@ -1445,7 +1459,6 @@ import {
   updateApplicationScreeningAnswersInputSchema,
   updateApplicationScreeningAnswersOutputSchema,
   type ApplyScreeningPolicy,
-  type ScreeningAnswersInput,
 } from "@hireops/api-types";
 import { loadTenantAcceptingStatuses, resolveTenantBulkCvLimits } from "../lib/bulk-cv/policy";
 import {
@@ -1453,15 +1466,20 @@ import {
   listBatchesForRequisition as listBulkCvBatchesForRequisition,
   requeueFailedItems as requeueFailedBulkCvItems,
 } from "../lib/bulk-cv/read";
-import { newClaimScope, resolveClaimForSubmission } from "../lib/partner-claims";
+import {
+  getPartnerBatchWithItems as getPartnerBulkCvBatchWithItems,
+  listPartnerBatchesForRequisition as listPartnerBulkCvBatches,
+} from "../lib/bulk-cv/partner-read";
+import {
+  decidePartnerSubmission,
+  enqueuePartnerSubmissionReceived,
+  PartnerSubmissionRefusal,
+} from "../lib/partner-submission";
 import {
   computeInitialScoringState,
-  findPersonByContact,
   findReapplyCoolingOff,
-  ingestApplication,
   normaliseEmail,
   normalisePhone,
-  parseStoredResume,
   phoneLookupKeys,
   resolvePhoneCountry,
 } from "../lib/application-ingest";
@@ -1549,11 +1567,7 @@ import {
 // P0.4/P0.5 — the partner-facing stage email. Extracted from this file so the
 // two raw-SQL offer paths (candidate accept / decline) fire the same enqueue
 // with the same allowlist, payload and dedup key.
-import {
-  enqueuePartnerEmail,
-  enqueuePartnerStageChangedEmail,
-  formatPartnerEmailDate,
-} from "../lib/partner-stage-email";
+import { enqueuePartnerStageChangedEmail } from "../lib/partner-stage-email";
 // P0.1A — internal partner administration. All the query/mutation logic lives
 // in the lib; the eight procedures below it are role gate + audit wrapper only.
 import {
@@ -3842,72 +3856,26 @@ function decodeAuditCursor(cursor: string | undefined): { createdAt: Date; id: s
  */
 
 /**
- * Materialise a partner-sourced candidate into the recruitment pipeline:
- * parse the CV, then hand off to the shared ingest core
- * (lib/application-ingest.ts — knockouts, candidate upsert, application
- * upsert, scoring enqueue), the same core the PC-2 bulk-CV drain runs, so a
- * partner-sourced candidate is indistinguishable from a direct applicant to
- * the recruiter. Runs on the partner procedure's tenant-bound tx (ctx.db) so
- * it commits/rolls back atomically with the ownership-claim decision the
- * caller wraps around it.
- *
- * Attribution: application.source = 'partner_empanelled', plus the
- * source_partner_id / submitted_by_partner_user_id / partner_submission_metadata
- * columns the schema pre-wired for exactly this. The candidate row (when new)
- * carries the partner's consent attestation.
+ * partnerSubmitCandidate's errors, unchanged since before the decision moved
+ * to lib/partner-submission.ts (SRC-A4): same codes, same messages.
  */
-async function ingestPartnerApplication(
-  db: TenantBoundDb,
-  args: {
-    tenantId: string;
-    requisitionId: string;
-    personId: string;
-    resumeUploadKey: string;
-    consentVersion: string;
-    partnerOrgId: string;
-    partnerUserId: string;
-    partnerSubmissionMetadata: Record<string, unknown>;
-    /** PC-7 — screening answers the partner supplied (stored with source 'partner'). */
-    screening?: ScreeningAnswersInput;
-    log: HonoTRPCContext["log"];
-    requestId: string;
-  },
-): Promise<{
-  candidateId: string;
-  applicationId: string;
-  wasNewApplication: boolean;
-  parseStatus: "received" | "parse_failed";
-}> {
-  const parse = await parseStoredResume(args.resumeUploadKey, {
-    tenantId: args.tenantId,
-    log: args.log,
-    requestId: args.requestId,
-    logLabel: "partnerSubmit",
-  });
-  const ingest = await ingestApplication(db, {
-    tenantId: args.tenantId,
-    requisitionId: args.requisitionId,
-    personId: args.personId,
-    resumeUploadKey: args.resumeUploadKey,
-    source: "partner_empanelled",
-    parse,
-    candidateConsent: { grantedAt: new Date(), version: args.consentVersion },
-    screening: { supplied: args.screening, source: "partner" },
-    partner: {
-      partnerOrgId: args.partnerOrgId,
-      partnerUserId: args.partnerUserId,
-      submissionMetadata: args.partnerSubmissionMetadata,
-    },
-    log: args.log,
-    requestId: args.requestId,
-    logLabel: "partnerSubmit",
-  });
-  return {
-    candidateId: ingest.candidateId,
-    applicationId: ingest.applicationId,
-    wasNewApplication: ingest.wasNewApplication,
-    parseStatus: ingest.parseStatus,
-  };
+function partnerRefusalToTrpcError(r: PartnerSubmissionRefusal): TRPCError {
+  switch (r.reason) {
+    case "requisition_not_assigned":
+      return new TRPCError({ code: "FORBIDDEN", message: "requisition_not_assigned" });
+    case "requisition_not_accepting":
+      return new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Requisition not accepting submissions (status=${r.reqStatus})`,
+      });
+    case "cooling_off":
+      return new TRPCError({
+        code: "BAD_REQUEST",
+        message: `This candidate was recently declined and can be submitted again from ${(r.coolingEndsAt ?? new Date()).toISOString().slice(0, 10)}.`,
+      });
+    case "claimed_concurrently":
+      return new TRPCError({ code: "CONFLICT", message: "candidate_claimed_concurrently" });
+  }
 }
 
 // ─────────────── CAND-02 raw-SQL row shapes (ctx.db.execute reads) ───────────────
@@ -9245,6 +9213,55 @@ export const appRouter = router({
           editedByMembershipId: await resolveActorMembership(requireDb(ctx), ctx),
         });
       });
+    }),
+
+  /**
+   * SRC-A3 — how many applications on this requisition were found on each
+   * board ("found on" = applications.source_detail), split by licence
+   * holder: the tenant's own recruiters (no source_partner_id, bulk upload)
+   * or each partner org (source_partner_id). Staff-side only; a partner sees
+   * just their own org's numbers through partnerGetFoundOnCounts.
+   */
+  getRequisitionFoundOnCounts: protectedProcedure
+    .input(getRequisitionFoundOnCountsInputSchema)
+    .output(requisitionFoundOnCountsSchema)
+    .query(async ({ ctx, input }) => {
+      await requireModule(ctx, "sourcing");
+      requireCapability(ctx, "candidates.triage", "You don't have access to sourcing.");
+      if (!ctx.tenantId) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "missing tenantId" });
+      }
+      // A tenant-held find can only arrive through the recruiter's bulk
+      // upload; a source_detail on any other non-partner application (e.g. a
+      // hand-crafted apply link) is not a sourcing find and is not counted.
+      const rows = await ctx.sql<
+        {
+          source_detail: string | null;
+          source_partner_id: string | null;
+          partner_name: string | null;
+          n: number;
+        }[]
+      >`
+        SELECT a.source_detail, a.source_partner_id::text AS source_partner_id,
+               po.name AS partner_name, count(*)::int AS n
+        FROM public.applications a
+        LEFT JOIN public.partner_orgs po
+          ON po.tenant_id = a.tenant_id AND po.id = a.source_partner_id
+        WHERE a.tenant_id = ${ctx.tenantId}
+          AND a.requisition_id = ${input.requisitionId}
+          AND a.source_detail = ANY(${[...SOURCING_FOUND_ON]}::text[])
+          AND (a.source_partner_id IS NOT NULL OR a.source = 'bulk_upload')
+        GROUP BY a.source_detail, a.source_partner_id, po.name
+      `;
+      return groupFoundOnCounts(
+        input.requisitionId,
+        rows.map((r) => ({
+          sourceDetail: r.source_detail,
+          sourcePartnerId: r.source_partner_id,
+          partnerName: r.partner_name,
+          n: r.n,
+        })),
+      );
     }),
 
   /* ───────── AI-INT-3 — the recruiter's evidence review ─────────
@@ -19559,6 +19576,125 @@ export const appRouter = router({
     }),
 
   /**
+   * partnerGetFoundOnCounts — SRC-A3, the partner's OWN "found on" counts on
+   * a requisition assigned to their org: how many of the candidates THIS org
+   * submitted were found on Naukri Resdex / LinkedIn Recruiter. Never the
+   * tenant's or another partner's numbers (source_partner_id = this org is
+   * the only predicate that admits a row). Same assignment rule and the same
+   * FORBIDDEN as partnerSubmitCandidate; module off = `available: false`.
+   */
+  partnerGetFoundOnCounts: partnerProcedure
+    .input(partnerGetFoundOnCountsInputSchema)
+    .output(partnerGetFoundOnCountsOutputSchema)
+    .query(async ({ ctx, input }) => {
+      const db = ctx.db;
+      if (!db) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "partner ctx.db missing" });
+      }
+      const { tenantId, partnerOrgId } = ctx.partner;
+      const [assigned] = await db
+        .select({ requisitionId: partnerAssignments.requisitionId })
+        .from(partnerAssignments)
+        .where(
+          and(
+            eq(partnerAssignments.tenantId, tenantId),
+            eq(partnerAssignments.partnerOrgId, partnerOrgId),
+            eq(partnerAssignments.requisitionId, input.requisitionId),
+            eq(partnerAssignments.status, "active"),
+          ),
+        )
+        .limit(1);
+      if (!assigned) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "requisition_not_assigned" });
+      }
+      if (!(await isModuleEnabled(ctx.sql, tenantId, "sourcing"))) {
+        return { available: false, counts: toPartnerFoundOnCounts([]) };
+      }
+      const rows = await db
+        .select({ sourceDetail: applications.sourceDetail, n: dsql<number>`count(*)::int` })
+        .from(applications)
+        .where(
+          and(
+            eq(applications.tenantId, tenantId),
+            eq(applications.requisitionId, assigned.requisitionId),
+            eq(applications.sourcePartnerId, partnerOrgId),
+            inArray(applications.sourceDetail, [...SOURCING_FOUND_ON]),
+          ),
+        )
+        .groupBy(applications.sourceDetail);
+      return { available: true, counts: toPartnerFoundOnCounts(rows) };
+    }),
+
+  /**
+   * partnerListBulkCvBatches — SRC-A4, this org's "Submit several CVs"
+   * batches on a requisition assigned to it, plus the caps the upload
+   * enforces. Same assignment rule and FORBIDDEN as partnerSubmitCandidate;
+   * module `sourcing` off → `available: false`. Never a tenant batch or
+   * another org's (partner_org_id = this org is the only admitting predicate).
+   */
+  partnerListBulkCvBatches: partnerProcedure
+    .input(partnerListBulkCvBatchesInputSchema)
+    .output(partnerListBulkCvBatchesOutputSchema)
+    .query(async ({ ctx, input }): Promise<PartnerListBulkCvBatchesOutput> => {
+      const db = ctx.db;
+      if (!db) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "partner ctx.db missing" });
+      }
+      const { tenantId, partnerOrgId } = ctx.partner;
+      const [assigned] = await db
+        .select({ requisitionId: partnerAssignments.requisitionId })
+        .from(partnerAssignments)
+        .where(
+          and(
+            eq(partnerAssignments.tenantId, tenantId),
+            eq(partnerAssignments.partnerOrgId, partnerOrgId),
+            eq(partnerAssignments.requisitionId, input.requisitionId),
+            eq(partnerAssignments.status, "active"),
+          ),
+        )
+        .limit(1);
+      if (!assigned) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "requisition_not_assigned" });
+      }
+      const limits = await resolveTenantBulkCvLimits(tenantId);
+      const caps = {
+        maxFilesPerBatch: Math.min(PARTNER_BULK_CV_MAX_FILES, limits.maxFilesPerBatch),
+        maxFileBytes: limits.maxFileBytes,
+      };
+      if (!(await isModuleEnabled(ctx.sql, tenantId, "sourcing"))) {
+        return { available: false, ...caps, batches: [] };
+      }
+      const batches = await listPartnerBulkCvBatches(
+        db,
+        tenantId,
+        partnerOrgId,
+        assigned.requisitionId,
+      );
+      return { available: true, ...caps, batches };
+    }),
+
+  /**
+   * partnerGetBulkCvBatch — SRC-A4, one of this org's batches with a
+   * partner-facing result per file (the upload panel polls it). NOT_FOUND —
+   * never FORBIDDEN — for any id that is not this org's batch on a
+   * requisition still assigned to it, so ids reveal nothing.
+   */
+  partnerGetBulkCvBatch: partnerProcedure
+    .input(partnerGetBulkCvBatchInputSchema)
+    .output(partnerGetBulkCvBatchOutputSchema)
+    .query(async ({ ctx, input }): Promise<PartnerGetBulkCvBatchOutput> => {
+      const db = ctx.db;
+      if (!db) {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "partner ctx.db missing" });
+      }
+      await requireModule(ctx, "sourcing");
+      const { tenantId, partnerOrgId } = ctx.partner;
+      const out = await getPartnerBulkCvBatchWithItems(db, tenantId, partnerOrgId, input.batchId);
+      if (!out) throw new TRPCError({ code: "NOT_FOUND", message: "Batch not found" });
+      return out;
+    }),
+
+  /**
    * partnerSubmitCandidate — the partner submits a candidate against an
    * assigned req (PARTNER-02). The req being ASSIGNED to the caller's partner
    * org is the authorization (FORBIDDEN otherwise). Runs the wireflows' dedup
@@ -19596,44 +19732,6 @@ export const appRouter = router({
         ctx,
         input,
         async (): Promise<PartnerSubmitCandidateOutput> => {
-          // 1. Authorization: the req MUST be actively assigned to this org.
-          //    Assignment IS the authorization — no assignment, no submission.
-          const [assignment] = await db
-            .select({ reqStatus: requisitions.status })
-            .from(partnerAssignments)
-            .innerJoin(
-              requisitions,
-              and(
-                eq(requisitions.tenantId, partnerAssignments.tenantId),
-                eq(requisitions.id, partnerAssignments.requisitionId),
-              ),
-            )
-            .where(
-              and(
-                eq(partnerAssignments.tenantId, tenantId),
-                eq(partnerAssignments.partnerOrgId, partnerOrgId),
-                eq(partnerAssignments.requisitionId, input.requisitionId),
-                eq(partnerAssignments.status, "active"),
-              ),
-            )
-            .limit(1);
-          if (!assignment) {
-            throw new TRPCError({ code: "FORBIDDEN", message: "requisition_not_assigned" });
-          }
-          if (!(await loadAcceptingStatuses(tenantId)).has(assignment.reqStatus)) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: `Requisition not accepting submissions (status=${assignment.reqStatus})`,
-            });
-          }
-
-          const emailNorm = normaliseEmail(input.candidate.email);
-          // BUG-5: E.164 using the candidate's country, else the tenant's
-          // defaultCountry setting (findPersonByContact matches legacy forms).
-          const phoneNorm = normalisePhone(
-            input.candidate.phone,
-            await resolvePhoneCountry(db, tenantId, input.candidate.locationCountry),
-          );
           const submissionMetadata: Record<string, unknown> = {
             source: "partner_portal_submit",
             requisitionId: input.requisitionId,
@@ -19641,322 +19739,45 @@ export const appRouter = router({
             currentTitle: input.candidate.currentTitle ?? null,
             noteToRecruiter: input.candidate.noteToRecruiter ?? null,
             consentVersion: input.consentVersion,
+            foundOn: input.foundOn ?? null,
           };
-
-          // 2. Resolve an EXISTING person by exact normalised email (the
-          //    Wave-1 dedup pivot per partner-data-model.md), falling back to
-          //    phone so we reuse a person a direct applicant already created.
-          //    No fuzzy matching. Lookup only — creation is deferred to the
-          //    "created" branch so a blocked submission creates nothing.
-          //    Shared with the PC-2 bulk-CV drain (lib/application-ingest.ts).
-          const existingPerson = await findPersonByContact(db, tenantId, {
-            emailNormalised: emailNorm,
-            phoneNormalised: phoneNorm,
-          });
-
-          // 3. If the person already exists, inspect their active claims.
-          //    BUG-12: a claim's exclusivity is org_wide (covers every req)
-          //    or req_only (covers only the req it was made on), snapshotted
-          //    from the owning org's MSA at claim time. A person may hold
-          //    several req_only claims (different reqs, different orgs) but
-          //    at most one org_wide claim (partial unique, 0132). The person
-          //    lock serialises concurrent submissions of the same person, so
-          //    the read-decide-insert below cannot interleave.
-          // C2-F7 / PP8 — a person the tenant rejected within its re-apply
-          // cooling-off period cannot be re-submitted until it ends.
-          if (existingPerson) {
-            const coolingEndsAt = await findReapplyCoolingOff(
-              db,
-              tenantId,
-              existingPerson.id,
-              (await loadScreeningPolicy(tenantId)).reapplyCoolingOffDays,
-            );
-            if (coolingEndsAt) {
-              throw new TRPCError({
-                code: "BAD_REQUEST",
-                message: `This candidate was recently declined and can be submitted again from ${coolingEndsAt.toISOString().slice(0, 10)}.`,
-              });
-            }
-          }
-          let personHasActiveClaims = false;
-          if (existingPerson) {
-            await db.execute(
-              dsql`SELECT pg_advisory_xact_lock(hashtextextended(${`partner_claim:${tenantId}:${existingPerson.id}`}, 0))`,
-            );
-            const activeClaims = await db
-              .select({
-                id: candidateOwnershipClaims.id,
-                partnerOrgId: candidateOwnershipClaims.partnerOrgId,
-                claimedAt: candidateOwnershipClaims.claimedAt,
-                claimedViaApplicationId: candidateOwnershipClaims.claimedViaApplicationId,
-                exclusivityScope: candidateOwnershipClaims.exclusivityScope,
-                requisitionId: candidateOwnershipClaims.requisitionId,
-              })
-              .from(candidateOwnershipClaims)
-              .where(
-                and(
-                  eq(candidateOwnershipClaims.tenantId, tenantId),
-                  eq(candidateOwnershipClaims.personId, existingPerson.id),
-                  eq(candidateOwnershipClaims.status, "active"),
-                ),
-              )
-              .orderBy(candidateOwnershipClaims.claimedAt);
-            personHasActiveClaims = activeClaims.length > 0;
-            const decision = resolveClaimForSubmission(
-              activeClaims,
-              partnerOrgId,
-              input.requisitionId,
-            );
-
-            if (decision.kind === "blocked") {
-              const claim = decision.claim;
-              // (b) owned by ANOTHER partner → reject. Record the block; do
-              // NOT create person/candidate/application/claim.
-              await db.insert(candidateDedupAttempts).values({
-                tenantId,
-                attemptedByPartnerUserId: partnerUserId,
-                submittedEmail: input.candidate.email,
-                submittedPhone: input.candidate.phone,
-                matchedPersonId: existingPerson.id,
-                decision: "block_active_claim",
-                decisionReason: "owned_by_other_partner",
-                submissionMetadata,
-              });
-              const blockedDaysAgo = Math.max(
-                0,
-                Math.floor((Date.now() - claim.claimedAt.getTime()) / 86_400_000),
-              );
-              return { outcome: "duplicate_blocked", blockedDaysAgo };
-            }
-
-            if (decision.kind === "own") {
-              const claim = decision.claim;
-              // (c) owned by THIS partner → add a second application for this
-              // req under the existing claim (no new claim — the partial
-              // unique already holds one active claim for this person).
-              const ingest = await ingestPartnerApplication(db, {
-                tenantId,
-                requisitionId: input.requisitionId,
-                personId: existingPerson.id,
-                resumeUploadKey: input.resumeUploadKey,
-                consentVersion: input.consentVersion,
-                partnerOrgId,
-                partnerUserId,
-                partnerSubmissionMetadata: submissionMetadata,
-                screening: input.screening,
-                log: ctx.log,
-                requestId: ctx.requestId,
-              });
-              await db.insert(candidateDedupAttempts).values({
-                tenantId,
-                attemptedByPartnerUserId: partnerUserId,
-                submittedEmail: input.candidate.email,
-                submittedPhone: input.candidate.phone,
-                matchedPersonId: existingPerson.id,
-                decision: "link_existing",
-                decisionReason: ingest.wasNewApplication
-                  ? "added_to_existing_claim"
-                  : "already_on_this_req",
-                submissionMetadata,
-              });
-              // The req the original claim was made against, for the copy.
-              let priorRequisitionTitle: string | null = null;
-              if (claim.claimedViaApplicationId) {
-                const [prior] = await db
-                  .select({ title: positions.title })
-                  .from(applications)
-                  .innerJoin(
-                    requisitions,
-                    and(
-                      eq(requisitions.tenantId, applications.tenantId),
-                      eq(requisitions.id, applications.requisitionId),
-                    ),
-                  )
-                  .innerJoin(
-                    positions,
-                    and(
-                      eq(positions.tenantId, requisitions.tenantId),
-                      eq(positions.id, requisitions.positionId),
-                    ),
-                  )
-                  .where(
-                    and(
-                      eq(applications.tenantId, tenantId),
-                      eq(applications.id, claim.claimedViaApplicationId),
-                    ),
-                  )
-                  .limit(1);
-                priorRequisitionTitle = prior?.title ?? null;
-              }
-              // P0.4 — receipt to the submitting partner user. Dedup is per
-              // application, so a repeat submission against the SAME req
-              // (alreadyOnThisReq) reuses the existing key and sends nothing.
-              await enqueuePartnerSubmissionReceived(db, ctx, {
-                tenantId,
-                requisitionId: input.requisitionId,
-                applicationId: ingest.applicationId,
-                candidateName: input.candidate.fullName.trim(),
-                partnerContactName: ctx.partner.displayName,
-                partnerEmail: ctx.partner.email,
-              });
-              return {
-                outcome: "added_to_existing",
-                applicationId: ingest.applicationId,
-                candidateId: ingest.candidateId,
-                claimId: claim.id,
-                alreadyOnThisReq: !ingest.wasNewApplication,
-                priorRequisitionTitle,
-                priorClaimedAt: claim.claimedAt.toISOString(),
-                parseStatus: ingest.parseStatus,
-              };
-            }
-            // Person exists but NO active claim covers this req (none at
-            // all — expired/released — or only other orgs' req_only claims on
-            // other reqs) → falls through to "created" for a fresh claim.
-          }
-
-          // 4. (a) create. Resolve or create the person first.
-          let personId: string;
-          let dedupDecision: "allow_new" | "link_existing";
-          let dedupReason: string;
-          if (existingPerson) {
-            personId = existingPerson.id;
-            dedupDecision = "link_existing";
-            dedupReason = personHasActiveClaims
-              ? "claimed_outside_req_only_claims"
-              : "reclaimed_no_active_claim";
-            if (!existingPerson.linkedinUrl && input.candidate.linkedinUrl) {
-              await db
-                .update(persons)
-                .set({ linkedinUrl: input.candidate.linkedinUrl, updatedAt: new Date() })
-                .where(and(eq(persons.tenantId, tenantId), eq(persons.id, personId)));
-            }
-          } else {
-            personId = await db
-              .insert(persons)
-              .values({
-                tenantId,
-                fullName: input.candidate.fullName,
-                emailPrimary: input.candidate.email,
-                emailNormalised: emailNorm,
-                phonePrimary: input.candidate.phone,
-                phoneNormalised: phoneNorm,
-                locationCountry: input.candidate.locationCountry ?? null,
-                linkedinUrl: input.candidate.linkedinUrl ?? null,
-              })
-              .returning({ id: persons.id })
-              .then((rows) => firstOrThrow(rows, "partner person insert").id);
-            dedupDecision = "allow_new";
-            dedupReason = "no_match";
-          }
-
-          const ingest = await ingestPartnerApplication(db, {
-            tenantId,
-            requisitionId: input.requisitionId,
-            personId,
-            resumeUploadKey: input.resumeUploadKey,
-            consentVersion: input.consentVersion,
-            partnerOrgId,
-            partnerUserId,
-            partnerSubmissionMetadata: submissionMetadata,
-            screening: input.screening,
-            log: ctx.log,
-            requestId: ctx.requestId,
-          });
-
-          // The ownership claim — the exclusivity window runs from now. Two
-          // layers, agreement first: P2.2 made the per-org window real, so an
-          // org WITH agreed terms gets its live partner_msa's
-          // exclusivity_window_days; A3 made the other layer configurable, so
-          // an org WITHOUT an MSA gets the tenant's
-          // settings.partnerDefaults.claimWindowDays (schema default 90 — the
-          // same 90 the partner_msa column defaults to, so an un-contracted
-          // partner and a default MSA still behave identically, and an
-          // unconfigured tenant is byte-identical to the hard-coded constant
-          // this replaced). Both reads happen INSIDE this tx, so terms — or a
-          // tenant default — changed a second ago apply to this submission.
-          const liveMsa = await getLivePartnerMsa(db, tenantId, partnerOrgId);
-          const [tenantSettingsRow] = await db
-            .select({ settings: tenants.settings })
-            .from(tenants)
-            .where(eq(tenants.id, tenantId))
-            .limit(1);
-          const partnerDefaults = resolvePartnerDefaults(
-            ((tenantSettingsRow?.settings ?? {}) as Record<string, unknown>).partnerDefaults,
-          );
-          const claimWindowDays = liveMsa?.exclusivityWindowDays ?? partnerDefaults.claimWindowDays;
-          // BUG-12 — snapshot the MSA's exclusivity scope onto the claim.
-          const claimScope = newClaimScope(liveMsa?.exclusivityScope, input.requisitionId);
-          const claimedAt = new Date();
-          const expiresAt = new Date(claimedAt.getTime() + claimWindowDays * 86_400_000);
-          let claimId: string;
+          // SRC-A4 — the decision itself is shared with the partner bulk
+          // submit (lib/partner-submission.ts); a refusal maps back to the
+          // exact TRPCError this procedure has always thrown.
           try {
-            claimId = await db
-              .insert(candidateOwnershipClaims)
-              .values({
-                tenantId,
-                personId,
-                partnerOrgId,
-                claimedViaPartnerUserId: partnerUserId,
-                claimedViaApplicationId: ingest.applicationId,
-                claimedAt,
-                expiresAt,
-                exclusivityScope: claimScope.exclusivityScope,
-                requisitionId: claimScope.requisitionId,
-                status: "active",
-                releasedReason: null,
-              })
-              .returning({ id: candidateOwnershipClaims.id })
-              .then((rows) => firstOrThrow(rows, "ownership claim insert").id);
+            return await decidePartnerSubmission(db, {
+              tenantId,
+              partnerOrgId,
+              partnerUserId,
+              requisitionId: input.requisitionId,
+              resumeUploadKey: input.resumeUploadKey,
+              consentVersion: input.consentVersion,
+              candidate: {
+                fullName: input.candidate.fullName,
+                email: input.candidate.email,
+                phone: input.candidate.phone,
+                locationCountry: input.candidate.locationCountry,
+                linkedinUrl: input.candidate.linkedinUrl,
+              },
+              submissionMetadata,
+              screening: input.screening,
+              foundOn: input.foundOn,
+              onReceipt: (applicationId) =>
+                enqueuePartnerSubmissionReceived(db, ctx, {
+                  tenantId,
+                  requisitionId: input.requisitionId,
+                  applicationId,
+                  candidateName: input.candidate.fullName.trim(),
+                  partnerContactName: ctx.partner.displayName,
+                  partnerEmail: ctx.partner.email,
+                }),
+              log: ctx.log,
+              requestId: ctx.requestId,
+            });
           } catch (err) {
-            // 23505 = unique_violation — another submission claimed this person
-            // first (the partial-unique race guard fired). The tx rolls back.
-            const code =
-              typeof err === "object" && err !== null && "code" in err
-                ? (err as { code?: string }).code
-                : undefined;
-            if (code === "23505") {
-              throw new TRPCError({
-                code: "CONFLICT",
-                message: "candidate_claimed_concurrently",
-              });
-            }
+            if (err instanceof PartnerSubmissionRefusal) throw partnerRefusalToTrpcError(err);
             throw err;
           }
-
-          await db.insert(candidateDedupAttempts).values({
-            tenantId,
-            attemptedByPartnerUserId: partnerUserId,
-            submittedEmail: input.candidate.email,
-            submittedPhone: input.candidate.phone,
-            matchedPersonId: dedupDecision === "link_existing" ? personId : null,
-            decision: dedupDecision,
-            decisionReason: dedupReason,
-            submissionMetadata,
-          });
-
-          // P0.4 — receipt to the submitting partner user, in the SAME tx as
-          // the submission it acknowledges (the interview-invitation enqueue's
-          // discipline): if the claim insert had lost the race and rolled the
-          // tx back, no receipt would exist for a submission that didn't.
-          await enqueuePartnerSubmissionReceived(db, ctx, {
-            tenantId,
-            requisitionId: input.requisitionId,
-            applicationId: ingest.applicationId,
-            candidateName: input.candidate.fullName.trim(),
-            partnerContactName: ctx.partner.displayName,
-            partnerEmail: ctx.partner.email,
-          });
-
-          return {
-            outcome: "created",
-            applicationId: ingest.applicationId,
-            candidateId: ingest.candidateId,
-            claimId,
-            personId,
-            parseStatus: ingest.parseStatus,
-            claimExpiresAt: expiresAt.toISOString(),
-          };
         },
         { tenantIdOverride: tenantId },
       );
@@ -26999,7 +26820,14 @@ export const appRouter = router({
         const [batch] = await db
           .select({ id: bulkCvBatches.id })
           .from(bulkCvBatches)
-          .where(and(eq(bulkCvBatches.tenantId, tenantId), eq(bulkCvBatches.id, input.batchId)))
+          .where(
+            and(
+              eq(bulkCvBatches.tenantId, tenantId),
+              eq(bulkCvBatches.id, input.batchId),
+              // SRC-A4 — a partner batch is not the recruiter's to retry.
+              isNull(bulkCvBatches.partnerOrgId),
+            ),
+          )
           .limit(1);
         if (!batch) throw new TRPCError({ code: "NOT_FOUND", message: "Batch not found" });
         const requeued = await requeueFailedBulkCvItems(db, tenantId, input.batchId, input.itemIds);
@@ -32693,69 +32521,6 @@ async function fetchTransitionEmailContext(
 // lookup) moved to lib/partner-stage-email.ts in P0.5 so the two raw-SQL offer
 // paths could share it. What stays here is the submission receipt, which only
 // partnerSubmitCandidate can ever fire.
-
-/**
- * P0.4 — the partner's receipt for a submission they just made.
- *
- * Called from partnerSubmitCandidate on the `created` and `added_to_existing`
- * outcomes (never on `duplicate_blocked` — nothing was created, and the block
- * response is the answer). Runs inside the submission's own tx, so the receipt
- * only exists if the submission does; dedup is per application, so the
- * "already on this req" re-submission (which returns the SAME applicationId)
- * silently no-ops instead of mailing twice.
- *
- * Everything here is derived, not passed through: the whole body is best-effort
- * and never throws, because a submission must never fail over its receipt.
- */
-async function enqueuePartnerSubmissionReceived(
-  db: NonNullable<HonoTRPCContext["db"]>,
-  ctx: HonoTRPCContext,
-  args: {
-    tenantId: string;
-    requisitionId: string;
-    applicationId: string;
-    candidateName: string;
-    partnerContactName: string;
-    partnerEmail: string;
-  },
-): Promise<void> {
-  try {
-    const [meta] = await db
-      .select({ requisitionTitle: positions.title, companyName: tenants.displayName })
-      .from(requisitions)
-      .innerJoin(
-        positions,
-        and(
-          eq(positions.tenantId, requisitions.tenantId),
-          eq(positions.id, requisitions.positionId),
-        ),
-      )
-      .innerJoin(tenants, eq(tenants.id, requisitions.tenantId))
-      .where(and(eq(requisitions.tenantId, args.tenantId), eq(requisitions.id, args.requisitionId)))
-      .limit(1);
-    if (!meta) return;
-
-    await enqueuePartnerEmail(db, ctx, {
-      tenantId: args.tenantId,
-      recipientType: "partner",
-      recipientEmail: args.partnerEmail,
-      templateKey: "partner.submission_received",
-      templateData: {
-        partnerContactName: args.partnerContactName,
-        candidateName: args.candidateName,
-        requisitionTitle: meta.requisitionTitle,
-        companyName: meta.companyName,
-        submittedAtFormatted: formatPartnerEmailDate(new Date()),
-      },
-      dedupKey: `partner_submission:${args.applicationId}`,
-    });
-  } catch (err) {
-    ctx.log.warn(
-      { err, request_id: ctx.requestId, application_id: args.applicationId },
-      "enqueuePartnerSubmissionReceived: failed",
-    );
-  }
-}
 
 async function fetchPositionTitleForRequisition(requisitionId: string): Promise<string> {
   const [row] = await poolDb

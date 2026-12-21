@@ -932,6 +932,13 @@
       "when": 1790208000000,
       "tag": "0141_ai_assessment_time_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1790294400000,
+      "tag": "0142_partner_bulk_cv_batches",
+      "breakpoints": true
     }
   ]
 }

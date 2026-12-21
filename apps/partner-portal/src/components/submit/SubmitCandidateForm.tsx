@@ -8,6 +8,9 @@ import {
   NOTICE_PERIOD_MAX_DAYS,
   PARTNER_CONSENT_VERSION,
   partnerOwnershipAttestation,
+  SOURCING_FOUND_ON,
+  SOURCING_FOUND_ON_LABELS,
+  isSourcingFoundOn,
   type PartnerAssignedRequisitionRow,
   type PartnerClaimTerms,
   type PartnerSubmitCandidateOutput,
@@ -137,6 +140,8 @@ export function SubmitCandidateForm({
   const [currentCtc, setCurrentCtc] = useState("");
   const [expectedCtc, setExpectedCtc] = useState("");
   const [currentLocation, setCurrentLocation] = useState("");
+  // SRC-A3 — the board this CV came from, if the partner found it with a search.
+  const [foundOn, setFoundOn] = useState("");
   const [resume, setResume] = useState<File | null>(null);
   const [consentAttested, setConsentAttested] = useState(false);
   const [ownershipAcknowledged, setOwnershipAcknowledged] = useState(false);
@@ -174,6 +179,7 @@ export function SubmitCandidateForm({
     setCurrentCtc("");
     setExpectedCtc("");
     setCurrentLocation("");
+    setFoundOn("");
     setResume(null);
     setConsentAttested(false);
     setOwnershipAcknowledged(false);
@@ -260,6 +266,7 @@ export function SubmitCandidateForm({
         ownershipAcknowledged: true,
         consentVersion: PARTNER_CONSENT_VERSION,
         screening,
+        foundOn: isSourcingFoundOn(foundOn) ? foundOn : undefined,
       });
       setResult(out);
       setSubmitState({ kind: "idle" });
@@ -439,6 +446,29 @@ export function SubmitCandidateForm({
           />
         </div>
 
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="found-on" className="text-sm font-medium text-neutral-700">
+            Found on (optional)
+          </label>
+          <select
+            id="found-on"
+            name="found-on"
+            value={foundOn}
+            onChange={(e) => setFoundOn(e.target.value)}
+            className="min-h-[44px] w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-base text-neutral-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          >
+            <option value="">Not from a search</option>
+            {SOURCING_FOUND_ON.map((k) => (
+              <option key={k} value={k}>
+                {SOURCING_FOUND_ON_LABELS[k]}
+              </option>
+            ))}
+          </select>
+          <p className="text-sm text-neutral-500">
+            Where you found this CV, if it came from a search on your own account.
+          </p>
+        </div>
+
         {/* Resume */}
         <div className="flex flex-col gap-1.5">
           <label htmlFor="resume" className="text-sm font-medium text-neutral-700">
@@ -476,11 +506,7 @@ export function SubmitCandidateForm({
             className="mt-1 h-5 w-5 shrink-0 rounded border-neutral-300 text-brand-600 focus:ring-2 focus:ring-brand-500"
           />
           <span>
-            I confirm that I have obtained explicit, DPDPA-compliant consent from this candidate to
-            share their CV and personal details with {tenantName} to evaluate their candidacy; that
-            the candidate has been informed their data may be processed and retained by {tenantName}{" "}
-            with rights of access, correction, and erasure; and that the information in this
-            submission is accurate to the best of my knowledge.
+            <PartnerConsentStatement tenantName={tenantName} />
           </span>
         </label>
         {fieldErrors.consentAttested && (
@@ -526,6 +552,23 @@ export function SubmitCandidateForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The consent attestation, verbatim from partner-wireflows §3.5. Shared with
+ * the "Submit several CVs" panel (SRC-A4) so both say exactly the same thing
+ * under the same PARTNER_CONSENT_VERSION.
+ */
+export function PartnerConsentStatement({ tenantName }: { tenantName: string }) {
+  return (
+    <>
+      I confirm that I have obtained explicit, DPDPA-compliant consent from this candidate to share
+      their CV and personal details with {tenantName} to evaluate their candidacy; that the
+      candidate has been informed their data may be processed and retained by {tenantName} with
+      rights of access, correction, and erasure; and that the information in this submission is
+      accurate to the best of my knowledge.
+    </>
   );
 }
 

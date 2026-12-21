@@ -17,6 +17,8 @@ import { requisitions } from "./requisitions";
 import { tenantUserMemberships } from "./tenant-user-memberships";
 import { candidates } from "./candidates";
 import { applications } from "./applications";
+import { partnerOrgs } from "./partner-orgs";
+import { partnerUsers } from "./partner-users";
 
 /**
  * PC-2 bulk CV upload (migration 0123). See the migration header for the
@@ -26,6 +28,14 @@ import { applications } from "./applications";
  * (auth user + membership), and the processing basis they attested to. A
  * bulk-uploaded candidate has NOT consented to anything; the batch is the
  * record of why the platform holds their CV. Audited.
+ *
+ * Migration 0142 (SRC-A3 / SRC-A4): `sourceDetail` is the "found on" board
+ * copied onto every application the batch creates; a PARTNER batch
+ * (`basis` 'partner_attested') is a partner portal user's upload for a
+ * requisition assigned to their org — `partnerOrgId` +
+ * `submittedByPartnerUserId` + `attestedAt` set, `attestationVersion` = the
+ * partner consent version, no membership (shape CHECK). Each of its files goes
+ * through the single-submission decision (apps/api/src/lib/partner-submission.ts).
  */
 export const bulkCvBatches = pgTable(
   "bulk_cv_batches",
@@ -37,16 +47,37 @@ export const bulkCvBatches = pgTable(
     requisitionId: uuid("requisition_id").notNull(),
     uploadedByUserId: uuid("uploaded_by_user_id").notNull(),
     uploadedByMembershipId: uuid("uploaded_by_membership_id"),
-    /** 'recruiter_attested' — the only basis today (CHECK-pinned). */
+    /** 'recruiter_attested' (tenant) | 'partner_attested' (partner, 0142). CHECK-pinned. */
     basis: text("basis").notNull().default("recruiter_attested"),
     attestationVersion: text("attestation_version").notNull(),
+    /** SRC-A3 "found on" (0138 pattern); copied onto applications.source_detail. */
+    sourceDetail: text("source_detail"),
+    /** SRC-A4 — set (with the next two) only on a partner batch. */
+    partnerOrgId: uuid("partner_org_id"),
+    submittedByPartnerUserId: uuid("submitted_by_partner_user_id"),
+    /** When the partner gave the consent + ownership attestation for the batch. */
+    attestedAt: timestamp("attested_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     unique("uniq_bulk_cv_batches_tenant_id_id").on(table.tenantId, table.id),
     index("idx_bulk_cv_batches_req").on(table.tenantId, table.requisitionId, table.createdAt),
-    check("bulk_cv_batches_basis_check", sql`${table.basis} IN ('recruiter_attested')`),
+    index("idx_bulk_cv_batches_partner")
+      .on(table.tenantId, table.partnerOrgId, table.requisitionId, table.createdAt)
+      .where(sql`partner_org_id IS NOT NULL`),
+    check(
+      "bulk_cv_batches_basis_check",
+      sql`${table.basis} IN ('recruiter_attested', 'partner_attested')`,
+    ),
+    check(
+      "bulk_cv_batches_source_detail_check",
+      sql`${table.sourceDetail} IS NULL OR ${table.sourceDetail} ~ '^[a-z0-9_]{1,40}$'`,
+    ),
+    check(
+      "bulk_cv_batches_submitter_shape_check",
+      sql`(${table.basis} = 'recruiter_attested' AND ${table.partnerOrgId} IS NULL AND ${table.submittedByPartnerUserId} IS NULL AND ${table.attestedAt} IS NULL) OR (${table.basis} = 'partner_attested' AND ${table.partnerOrgId} IS NOT NULL AND ${table.submittedByPartnerUserId} IS NOT NULL AND ${table.attestedAt} IS NOT NULL AND ${table.uploadedByMembershipId} IS NULL)`,
+    ),
     foreignKey({
       columns: [table.tenantId, table.requisitionId],
       foreignColumns: [requisitions.tenantId, requisitions.id],
@@ -58,6 +89,18 @@ export const bulkCvBatches = pgTable(
       foreignColumns: [tenantUserMemberships.tenantId, tenantUserMemberships.id],
       name: "fk_bulk_cv_batches_membership",
     }).onDelete("set null"),
+    // 0142 — RESTRICT, not SET NULL: a nulled partner column would break the
+    // submitter shape CHECK.
+    foreignKey({
+      columns: [table.tenantId, table.partnerOrgId],
+      foreignColumns: [partnerOrgs.tenantId, partnerOrgs.id],
+      name: "fk_bulk_cv_batches_partner_org",
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.tenantId, table.submittedByPartnerUserId],
+      foreignColumns: [partnerUsers.tenantId, partnerUsers.id],
+      name: "fk_bulk_cv_batches_partner_user",
+    }).onDelete("restrict"),
     pgPolicy("tenant_isolation", {
       as: "permissive",
       for: "all",

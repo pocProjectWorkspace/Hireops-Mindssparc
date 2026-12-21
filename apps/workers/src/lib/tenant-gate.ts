@@ -44,6 +44,22 @@ export function tenantGateSql(table: string, moduleKey?: PlatformModuleKey) {
   `;
 }
 
+/**
+ * SQL boolean: the module is not switched off for `<table>.tenant_id` (a
+ * missing tenant_modules row = enabled, the platform default). For drains
+ * that gate different rows on different modules (SRC-A4: tenant vs partner
+ * bulk CV batches); the same predicate tenantGateSql appends.
+ */
+export function moduleNotDisabledSql(table: string, moduleKey: PlatformModuleKey) {
+  const ref = poolSql(table);
+  return poolSql`NOT EXISTS (
+    SELECT 1 FROM public.tenant_modules gate_m
+     WHERE gate_m.tenant_id = ${ref}.tenant_id
+       AND gate_m.module_key = ${moduleKey}
+       AND gate_m.enabled = false
+  )`;
+}
+
 /** Ids of every `active` tenant (for scans that loop over tenants in JS). */
 export async function activeTenantIds(): Promise<Set<string>> {
   const rows = await poolSql<{ id: string }[]>`

@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { PartnerGetSourcingBriefOutput } from "@hireops/api-types";
+import {
+  SOURCING_FOUND_ON,
+  SOURCING_FOUND_ON_LABELS,
+  type PartnerGetFoundOnCountsOutput,
+  type PartnerGetSourcingBriefOutput,
+} from "@hireops/api-types";
 import { Button, Card } from "@/components/ui";
 
 /**
@@ -15,7 +20,14 @@ import { Button, Card } from "@/components/ui";
  * A deliberately small copy of the internal portal's SourcingBriefCard
  * presentation (apps don't import from each other).
  */
-export function SourcingSearchSection({ brief }: { brief: PartnerGetSourcingBriefOutput }) {
+export function SourcingSearchSection({
+  brief,
+  foundOn = null,
+}: {
+  brief: PartnerGetSourcingBriefOutput;
+  /** SRC-A3 — this org's own counts only (the API returns nothing else). */
+  foundOn?: PartnerGetFoundOnCountsOutput | null;
+}) {
   const { naukri, linkedin } = brief;
   if (!brief.available || (!naukri && !linkedin)) return null;
 
@@ -73,6 +85,17 @@ export function SourcingSearchSection({ brief }: { brief: PartnerGetSourcingBrie
           <p className="text-sm text-neutral-600">
             <span className="font-medium text-neutral-800">Also useful:</span>{" "}
             {brief.niceToHaveSkills.join(", ")}
+          </p>
+        ) : null}
+
+        {foundOn?.available ? (
+          <p className="text-sm text-neutral-600">
+            <span className="font-medium text-neutral-800">
+              You have submitted from these searches:
+            </span>{" "}
+            {SOURCING_FOUND_ON.map(
+              (k) => `${SOURCING_FOUND_ON_LABELS[k]} ${foundOn.counts[k]}`,
+            ).join(", ")}
           </p>
         ) : null}
       </Card>
